@@ -14,7 +14,5 @@ pub fn validate(lng: f64, lat: f64) -> Result<()> {
     if !(-90.0..=90.0).contains(&lat) {
         return Err(RhumbError::Validation(format!("纬度超出范围：{lat}")));
     }
-    // 【可优化】可以在此识别“经纬度填反”（|lat|>90 而 |lng|<=90）并给出提示，或对 (0,0) 这类常见占位值给出警告
-    // !!!没有必要
     Ok(()) // 全部通过
 }

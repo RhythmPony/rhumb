@@ -5,7 +5,9 @@
             "GDAL_HOME": "E:\\Personal_program\\C_CPP\\GDAL",
             "GDAL_VERSION": "3.10.0",
             "GDAL_STATIC": "1",
-            "RUSTFLAGS": "-C target-feature=+crt-static"
+            "RUSTFLAGS": "-C target-feature=+crt-static",
+            "PROJ_DATA": "${workspaceFolder}\\build\\rhumb\\proj9\\share",
+            "PROJ_LIB": "${workspaceFolder}\\build\\rhumb\\proj9\\share"
         }
     },
     "tasks": [
@@ -41,7 +43,8 @@
             "type": "process",
             "command": "cargo",
             "args": [
-                "test"
+                "test",
+                "--no-fail-fast"
             ],
             "group": "test",
             "problemMatcher": [

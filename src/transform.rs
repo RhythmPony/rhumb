@@ -1,33 +1,59 @@
-use gdal::{spatial_ref::{AxisMappingStrategy, CoordTransform, SpatialRef}}; // GDAL：坐标轴顺序策略、坐标转换器、空间参考
+use gdal::spatial_ref::{AxisMappingStrategy, CoordTransform, SpatialRef}; // GDAL：坐标轴顺序策略、坐标转换器、空间参考
 use crate::{error::{RhumbError, Result}, output::PointRecord}; // 本项目的错误类型，以及点记录结构体
 
-// 把所有点从 WGS 84 经纬度转换为目标坐标系，结果写回每个点的 x / y 字段（原地修改）
-pub fn transform_all(points: &mut [PointRecord], target: &SpatialRef) -> Result<()> {
+// 转换结果：成功的点（已写入 x、y，保持原有顺序）与失败的点（附失败原因）
+pub struct TransformOutcome {
+    pub ok: Vec<PointRecord>,
+    pub failed: Vec<(PointRecord, String)>,
+}
+
+// 把所有点从 WGS 84 经纬度转换为目标坐标系
+// 个别点转换失败（如落在目标投影的有效范围之外）不再中止整个任务，而是放进 failed，由调用方记入错误报告
+pub fn transform_all(points: Vec<PointRecord>, target: &SpatialRef) -> Result<TransformOutcome> {
     // 源坐标系：EPSG:4326（WGS 84 经纬度）；输入经纬度统一按它解释
     let mut source = SpatialRef::from_epsg(4326)?;
     // GDAL 3 起 EPSG:4326 默认轴顺序是“纬度, 经度”；这里强制改为传统 GIS 顺序“经度, 纬度”(x=经度, y=纬度)
     source.set_axis_mapping_strategy(AxisMappingStrategy::TraditionalGisOrder);
     // 创建 源→目标 的坐标转换器；失败（例如缺少 proj.db）时转成 Transform 错误
     let ct = CoordTransform::new(&source, target).map_err(|e| RhumbError::Transform(e.to_string()))?;
-    // 逐点转换（iter_mut 可以修改每个点）
-    // 【可优化】每个点都建 3 个单元素数组并调用一次 transform_coords，开销大；
-    //   可一次性收集全部经度/纬度数组批量转换，仅在批量失败时再逐点定位出错行
-    // !!!帮我优化
-    for p in points.iter_mut() {
-        let mut xs = [p.longitude]; // 输入 x（经度），转换后被原地覆盖为输出 x
-        let mut ys = [p.latitude]; // 输入 y（纬度），转换后被原地覆盖为输出 y
-        let mut zs = [0.0]; // 高程固定为 0（转换必须传 z 数组）
-        // 执行转换；失败时错误信息里带上源表行号，方便用户定位
-        ct.transform_coords(&mut xs, &mut ys, &mut zs)
-            .map_err(|e| RhumbError::Transform(format!("源表第 {} 行：{e}", p.source_row)))?;
-        // 转换结果若是 NaN / 无穷大（例如点落在投影有效范围之外），视为失败
-        if !xs[0].is_finite() || !ys[0].is_finite() {
-            return Err(RhumbError::Transform(format!("第 {} 行转换结果无效", p.source_row)));
-        }
-        p.x = xs[0]; // 保存目标坐标系下的 X（东向）
-        p.y = ys[0]; // 保存目标坐标系下的 Y（北向）
-        // 【可优化】转换失败直接中止整个任务；更友好的做法是把该行记入错误报告，其余行继续输出
-        // !!!帮我优化
+    let mut outcome = TransformOutcome { ok: Vec::with_capacity(points.len()), failed: Vec::new() };
+    if points.is_empty() {
+        return Ok(outcome);
     }
-    Ok(()) // 全部点转换完成
+
+    // 第一步：整批转换（一次 GDAL 调用处理所有点，比逐点调用快得多）
+    let mut xs: Vec<f64> = points.iter().map(|p| p.longitude).collect(); // 输入 x（经度），转换后被原地覆盖
+    let mut ys: Vec<f64> = points.iter().map(|p| p.latitude).collect(); // 输入 y（纬度），转换后被原地覆盖
+    let mut zs = vec![0.0; points.len()]; // 高程固定为 0（转换必须传 z 数组）
+    let batch_ok = ct.transform_coords(&mut xs, &mut ys, &mut zs).is_ok()
+        && xs.iter().zip(&ys).all(|(x, y)| x.is_finite() && y.is_finite());
+    if batch_ok {
+        // 全部成功：把结果写回各点（into_iter 取得所有权，随后移入 ok）
+        for ((mut p, x), y) in points.into_iter().zip(xs).zip(ys) {
+            p.x = x;
+            p.y = y;
+            outcome.ok.push(p);
+        }
+        return Ok(outcome);
+    }
+
+    // 第二步：整批失败（至少有一个点转换不了）→ 逐点重试，精确找出是哪几行失败
+    // 注意：批量调用可能已经改写了 xs/ys，所以这里一律用点自身保存的原始经纬度重新转换
+    for mut p in points {
+        let mut x = [p.longitude];
+        let mut y = [p.latitude];
+        let mut z = [0.0];
+        match ct.transform_coords(&mut x, &mut y, &mut z) {
+            Ok(()) if x[0].is_finite() && y[0].is_finite() => {
+                p.x = x[0];
+                p.y = y[0];
+                outcome.ok.push(p);
+            }
+            // 转换函数本身报错
+            Err(e) => outcome.failed.push((p, format!("坐标转换失败：{e}"))),
+            // 没报错但结果是 NaN / 无穷大
+            Ok(()) => outcome.failed.push((p, "坐标转换结果无效（可能超出目标坐标系的适用范围）".to_string())),
+        }
+    }
+    Ok(outcome)
 }
