@@ -1,0 +1,52 @@
+{
+    "version": "2.0.0",
+    "options": {
+        "env": {
+            "GDAL_HOME": "E:\\Personal_program\\C_CPP\\GDAL",
+            "GDAL_VERSION": "3.10.0",
+            "GDAL_STATIC": "1",
+            "RUSTFLAGS": "-C target-feature=+crt-static"
+        }
+    },
+    "tasks": [
+        {
+            "label": "dev",
+            "type": "process",
+            "command": "cargo",
+            "args": [
+                "build"
+            ],
+            "group": "build",
+            "problemMatcher": [
+                "$codelldb-rustc"
+            ],
+            // 关键：这个任务将作为 dev 调试的 preLaunchTask
+            "detail": "Debug build with GDAL environment"
+        },
+        {
+            "label": "release",
+            "type": "process",
+            "command": "cargo",
+            "args": [
+                "build",
+                "--release"
+            ],
+            "group": "build",
+            "problemMatcher": [
+                "$codelldb-rustc"
+            ]
+        },
+        {
+            "label": "test",
+            "type": "process",
+            "command": "cargo",
+            "args": [
+                "test"
+            ],
+            "group": "test",
+            "problemMatcher": [
+                "$codelldb-rustc"
+            ]
+        }
+    ]
+}

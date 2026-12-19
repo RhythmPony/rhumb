@@ -1,0 +1,14 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Rhumb - Debug",
+            "type": "lldb",
+            "request": "launch",
+            "program": "${workspaceFolder}/target/debug/rhumb.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "preLaunchTask": "dev",
+        },
+    ]
+}
