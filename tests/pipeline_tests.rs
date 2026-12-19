@@ -428,7 +428,11 @@ fn missing_proj_db_is_an_error_but_help_still_works() {
     let d = workdir("noproj");
     let input = write_csv(&d, "in.csv", "LNG,LAT\n1,2\n");
     let out = d.join("out");
-    let bin = env!("CARGO_BIN_EXE_rhumb");
+    // 把 exe 复制到临时目录再运行：这样 exe 旁边一定没有 proj9\share，
+    // 测试结果就不会受 target\debug 里是否放过 proj9 的影响（程序也会在 exe 旁边查找 proj.db）
+    let bin_copy = d.join(if cfg!(windows) { "rhumb_copy.exe" } else { "rhumb_copy" });
+    std::fs::copy(env!("CARGO_BIN_EXE_rhumb"), &bin_copy).unwrap();
+    let bin = s(&bin_copy);
     // 既没有程序目录下的 proj9/share，也没有有效的 PROJ_DATA / PROJ_LIB
     let o = Command::new(bin)
         .args(["-i", s(&input), "-d", s(&out), "-n", "P"])

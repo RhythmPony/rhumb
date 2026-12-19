@@ -1,2 +1,9 @@
-/target
-/build
+/target/
+/build/
+*.pdb
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+.env
