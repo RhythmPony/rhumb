@@ -6,7 +6,9 @@
             "type": "lldb",
             "request": "launch",
             "program": "${workspaceFolder}/target/debug/rhumb.exe",
-            "args": [],
+            "args": [
+                "-h",
+            ],
             "cwd": "${workspaceFolder}",
             "preLaunchTask": "dev",
         },
