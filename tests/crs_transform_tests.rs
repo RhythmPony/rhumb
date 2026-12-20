@@ -43,9 +43,10 @@ fn bad_crs_specs_have_clear_errors() {
     assert!(e.contains("无效 EPSG 代码"), "{e}"); // 已统一为简体
     let e = crs::resolve_target(Some(""), &[]).err().unwrap().to_string();
     assert!(e.contains("无效 EPSG 代码"), "{e}");
-    // 不是已存在的文件，就按 WKT 文本解析，因此报 WKT/PRJ 无法解析
+    // 写成 .prj 路径但文件不存在：明确报文件不存在
     let e = crs::resolve_target(Some("nowhere/missing.prj"), &[]).err().unwrap().to_string();
-    assert!(e.contains("WKT/PRJ 无法解析"), "{e}");
+    assert!(e.contains("PRJ 文件不存在"), "{e}");
+    // 不是文件也不是 .prj 路径，就按 WKT 文本解析，解析不了报 WKT/PRJ 无法解析
     let e = crs::resolve_target(Some("this is not wkt"), &[]).err().unwrap().to_string();
     assert!(e.contains("WKT/PRJ 无法解析"), "{e}");
 }

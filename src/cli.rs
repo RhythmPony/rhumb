@@ -42,7 +42,7 @@ const OPTIONS: [OptSpec; 9] = [
         label: "输出名称",
         default_text: "",
         summary: "输出矢量文件/图层名称",
-        detail: "  输出的文件名（Shapefile）或图层名（GDB）。\n  不能为空；不能包含 \\ / : * ? \" < > | 等文件名非法字符；不能含 ..，也不能以点或空格结尾。",
+        detail: "  输出的文件名（Shapefile）或图层名（GDB）。\n  不能为空；不能包含 \\ / : * ? \" < > | 等文件名非法字符；不能含 ..，也不能以点或空格结尾。\n  如果带了扩展名（如 Points.shp），只保留基础名 Points；纯数字后缀（Survey_2024.06）不当作扩展名。",
     },
     OptSpec {
         short: "-ics",
@@ -165,7 +165,7 @@ pub fn help_text() -> String {
     s.push_str("说明：普通文件夹输出 Shapefile；以 .gdb 结尾的输出路径创建/写入 File Geodatabase。\n");
     s.push_str(
         "交互模式：不带任何参数运行（如双击 exe）时，可以一行一行地输入参数（-i、-d、-n 必填），后输入的同名参数覆盖先前的；\n\
-         \x20 每次输入后会列出当前参数与默认值；直接按回车开始转换；q 退出。\n\
+         \x20 参数界面会随每次输入刷新，显示当前参数与默认值；直接按回车开始转换；q 退出。\n\
          \x20 可选参数的值写成 \"\"（两个双引号）表示恢复默认，如  -seq \"\"；路径含空格时用双引号括起。\n",
     );
     s
@@ -209,6 +209,75 @@ fn validate_output_name(name: &str) -> Result<()> {
         return Err(RhumbError::Arguments(
             "-n 输出名称不能为空，不能包含路径分隔符或 \\ / : * ? \" < > | 等文件名非法字符，不能含 ..，也不能以点或空格结尾".into(),
         ));
+    }
+    Ok(())
+}
+
+// 输出名称只保留基础名：去掉看起来像扩展名的结尾（1~5 位字母数字、至少含一个字母），如 Points.shp → Points，Park.gdb → Park
+// 版本号之类的纯数字后缀（Survey_2024.06、v1.2）不会被当成扩展名
+fn strip_extension(name: &str) -> String {
+    if let Some((stem, ext)) = name.rsplit_once('.') {
+        let looks_like_ext = (1..=5).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric()) && ext.chars().any(|c| c.is_ascii_alphabetic());
+        if looks_like_ext && !stem.trim().is_empty() {
+            return stem.to_string();
+        }
+    }
+    name.to_string()
+}
+
+// 坐标系写法规范化：纯数字代码补成 EPSG:代码；epsg: 前缀统一成大写 EPSG:；其余（WGS84、CGCS2000、WKT、.prj 路径）原样保留
+fn normalize_crs(v: &str) -> String {
+    let t = v.trim();
+    if !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()) {
+        return format!("EPSG:{t}");
+    }
+    match t.get(..5) {
+        Some(p) if p.eq_ignore_ascii_case("EPSG:") => format!("EPSG:{}", t[5..].trim()),
+        _ => t.to_string(),
+    }
+}
+
+// 交互模式下输入参数时的即时校验（命令行模式留给转换时报错，避免解析阶段依赖文件系统和 GDAL）
+fn check_interactive(idx: usize, val: &str) -> Result<()> {
+    let bad = |m: String| Err(RhumbError::Arguments(m));
+    match idx {
+        // 输入文件：必须存在、是文件、扩展名为 csv / xls / xlsx
+        IDX_INPUT => {
+            let p = std::path::Path::new(val);
+            if !p.exists() {
+                return bad(format!("-i 输入文件不存在：{val}"));
+            }
+            if !p.is_file() {
+                return bad(format!("-i 不是文件：{val}"));
+            }
+            let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+            if !["csv", "xls", "xlsx"].contains(&ext.as_str()) {
+                return bad(format!("-i 只支持 CSV、XLS、XLSX 文件，收到扩展名：{}", if ext.is_empty() { "（无）" } else { &ext }));
+            }
+        }
+        // 输出目录：路径各级名称合法；已存在的必须是文件夹（.gdb 本身也是文件夹）；不存在的会在转换时自动创建
+        IDX_DIRECTORY => {
+            let p = std::path::Path::new(val);
+            for c in p.components() {
+                if let std::path::Component::Normal(name) = c {
+                    let n = name.to_string_lossy();
+                    if n.contains(|ch: char| ch.is_control() || "<>:\"|?*".contains(ch)) || n.ends_with('.') && n != ".." || n.ends_with(' ') {
+                        return bad(format!("-d 输出目录含有非法字符，或名称以点、空格结尾：{n}"));
+                    }
+                }
+            }
+            if p.exists() && !p.is_dir() {
+                return bad(format!("-d 已存在同名文件，不是文件夹：{val}"));
+            }
+        }
+        // 坐标系：必须真的能被解析（EPSG 代码存在、.prj 文件存在且内容有效、WKT 合法）
+        IDX_ICS | IDX_OCS => {
+            crate::pipeline::configure_proj()?; // 解析坐标系需要 proj.db
+            if let Err(e) = crate::crs::resolve_srs(val) {
+                return bad(format!("{} {e}", OPTIONS[idx].short));
+            }
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -260,14 +329,28 @@ impl Settings {
                 }
                 next[idx] = None; // 恢复默认
             } else {
-                match idx {
-                    IDX_NAME => validate_output_name(val)?,
+                // 先规范化取值，再校验，最后保存规范化后的值（参数表里显示的就是它）
+                let value = match idx {
+                    IDX_NAME => {
+                        validate_output_name(val)?;
+                        let base = strip_extension(val);
+                        validate_output_name(&base)?;
+                        if base.starts_with('.') {
+                            return Err(RhumbError::Arguments("-n 输出名称不能只有扩展名（如 .shp），也不能以点开头".into()));
+                        }
+                        base
+                    }
+                    IDX_ICS | IDX_OCS => normalize_crs(val),
                     IDX_OVERRIDE => {
                         parse_yes_no(val)?;
+                        val.clone()
                     }
-                    _ => {}
+                    _ => val.clone(),
+                };
+                if interactive {
+                    check_interactive(idx, &value)?;
                 }
-                next[idx] = Some(val.clone());
+                next[idx] = Some(value);
             }
             i += 2; // 参数名和取值各占一格，一次前进 2
         }

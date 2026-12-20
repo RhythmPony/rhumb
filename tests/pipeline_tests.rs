@@ -464,7 +464,7 @@ fn interactive_mode_accumulates_parameters_overrides_and_runs() {
     assert!(so.contains("WGS84（默认）") && so.contains("自动选择 WGS 84 / UTM（默认）"), "{so}");
     assert!(so.contains("参数已齐全"), "{so}");
     // 无效输入只报错，不影响已有参数
-    assert!(stderr(&o).contains("-o 只接受 y 或 n"), "{}", stderr(&o));
+    assert!(so.contains("-o 只接受 y 或 n"), "{so}");
     // 帮助：完整帮助与单项帮助
     assert!(so.contains("必需参数：") && so.contains("可选参数："), "{so}");
     assert!(so.contains("输入表中经度（X）、纬度（Y）所在的坐标系"), "{so}");
@@ -475,10 +475,12 @@ fn interactive_mode_accumulates_parameters_overrides_and_runs() {
 
 #[test]
 fn interactive_run_reports_missing_parameters_and_keeps_going() {
-    let o = run_with_stdin(&[], "\n-i a.csv\n\nq\n");
+    let d = workdir("interactive_missing");
+    let input = write_csv(&d, "in.csv", "LNG,LAT\n1,2\n");
+    let o = run_with_stdin(&[], &format!("\n-i /no/such.csv\n-i \"{}\"\n\nq\n", s(&input)));
     assert!(o.status.success());
-    let e = stderr(&o);
-    assert!(e.contains("缺少必需参数 -i") && e.contains("缺少必需参数 -d"), "{e}");
+    let e = stdout(&o); // 错误显示在参数界面的状态行里
+    assert!(e.contains("缺少必需参数 -i") && e.contains("输入文件不存在") && e.contains("缺少必需参数 -d"), "{e}");
 }
 
 #[test]

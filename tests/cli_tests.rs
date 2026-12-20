@@ -24,6 +24,13 @@ fn help(v: &[&str]) -> Vec<String> {
     }
 }
 
+// 交互模式的即时校验要检查文件是否存在：在系统临时目录里建一个真实的小 CSV，返回路径
+fn temp_csv(tag: &str) -> String {
+    let p = std::env::temp_dir().join(format!("rhumb_cli_{}_{tag}.csv", std::process::id()));
+    std::fs::write(&p, "LNG,LAT\n1,2\n").unwrap();
+    p.to_string_lossy().to_string()
+}
+
 fn err(v: &[&str]) -> String {
     parse_args(a(v)).unwrap_err().to_string()
 }
@@ -154,26 +161,28 @@ fn help_text_has_no_long_options_or_dash_h() {
 
 #[test]
 fn settings_accumulate_override_and_reset() {
+    let csv = temp_csv("accumulate");
     let mut s = Settings::new();
     assert_eq!(s.missing_required(), ["-i", "-d", "-n"]);
-    s.apply(&a(&["-i", "a.csv"]), true).unwrap();
+    s.apply(&a(&["-i", &csv]), true).unwrap();
     s.apply(&a(&["-d", "out", "-n", "P"]), true).unwrap();
     assert!(s.missing_required().is_empty());
     // 重复输入覆盖；同一行里重复也是后者覆盖
     s.apply(&a(&["-n", "Q", "-ocs", "4326", "-ocs", "32630", "-o", "y"]), true).unwrap();
     let x = s.to_args().unwrap();
-    assert_eq!((x.name.as_str(), x.output_crs.as_deref(), x.overwrite), ("Q", Some("32630"), true));
+    assert_eq!((x.name.as_str(), x.output_crs.as_deref(), x.overwrite), ("Q", Some("EPSG:32630"), true));
     // 可选参数写成空串 → 恢复默认；必需参数写空串报错且不改变原值
     s.apply(&a(&["-ocs", ""]), true).unwrap();
     assert_eq!(s.to_args().unwrap().output_crs, None);
     assert!(s.apply(&a(&["-i", ""]), true).unwrap_err().to_string().contains("不能为空"));
-    assert_eq!(s.to_args().unwrap().input, "a.csv");
+    assert_eq!(s.to_args().unwrap().input, csv);
 }
 
 #[test]
 fn a_bad_line_changes_nothing() {
+    let csv = temp_csv("badline");
     let mut s = Settings::new();
-    s.apply(&a(&["-i", "a.csv", "-d", "out", "-n", "P"]), true).unwrap();
+    s.apply(&a(&["-i", &csv, "-d", "out", "-n", "P"]), true).unwrap();
     // 前半行合法、后半行非法：整行都不生效
     assert!(s.apply(&a(&["-ics", "4490", "-o", "maybe"]), true).is_err());
     assert!(s.apply(&a(&["-seq", "ID", "-zzz", "1"]), true).is_err());
@@ -187,9 +196,10 @@ fn describe_lists_values_and_defaults() {
     let mut s = Settings::new();
     let d = s.describe();
     assert!(d.contains("（未设置）") && d.contains("WGS84（默认）") && d.contains("自动选择 WGS 84 / UTM（默认）") && d.contains("n（默认）"));
-    s.apply(&a(&["-i", "a.csv", "-ics", "CGCS2000"]), true).unwrap();
+    let csv = temp_csv("describe");
+    s.apply(&a(&["-i", &csv, "-ics", "CGCS2000"]), true).unwrap();
     let d = s.describe();
-    assert!(d.contains("a.csv") && d.contains("CGCS2000") && !d.contains("WGS84（默认）"));
+    assert!(d.contains(&csv) && d.contains("CGCS2000") && !d.contains("WGS84（默认）"));
 }
 
 #[test]
@@ -201,4 +211,85 @@ fn split_line_handles_quotes_and_backslashes() {
     assert_eq!(split_line(r#"-n "a ""b"" c""#).unwrap(), ["-n", r#"a "b" c"#]);
     assert!(split_line(r#"-i "a.csv"#).is_err());
     assert!(split_line("   ").unwrap().is_empty());
+}
+
+// ---- 输出名称：只保留基础名 ----
+
+#[test]
+fn output_name_extension_is_stripped() {
+    for (given, kept) in [("Points.shp", "Points"), ("Park.gdb", "Park"), ("a.b", "a"), ("x.CSV", "x"), ("控制点.shp", "控制点"), ("Survey_2024.06", "Survey_2024.06"), ("v1.2", "v1.2"), ("P 1", "P 1")] {
+        assert_eq!(run(&["-i", "a.csv", "-d", "out", "-n", given]).name, kept, "{given}");
+    }
+    // 去掉扩展名后仍要合法（".shp" 去掉后为空，不接受）
+    assert!(parse_args(a(&["-i", "a.csv", "-d", "out", "-n", ".shp"])).is_err());
+}
+
+// ---- 坐标系写法规范化 ----
+
+#[test]
+fn epsg_codes_are_normalized_to_epsg_prefix() {
+    for (given, kept) in [("4326", "EPSG:4326"), ("epsg:4490", "EPSG:4490"), ("EPSG: 32630", "EPSG:32630"), ("EPSG:32630", "EPSG:32630"), ("WGS84", "WGS84"), ("CGCS2000", "CGCS2000")] {
+        let x = run(&["-i", "a.csv", "-d", "out", "-n", "P", "-ics", given, "-ocs", given]);
+        assert_eq!((x.input_crs.as_deref(), x.output_crs.as_deref()), (Some(kept), Some(kept)), "{given}");
+    }
+}
+
+// ---- 交互模式的即时校验 ----
+
+fn apply_err(s: &mut Settings, v: &[&str]) -> String {
+    s.apply(&a(v), true).unwrap_err().to_string()
+}
+
+#[test]
+fn interactive_checks_input_file() {
+    let mut s = Settings::new();
+    assert!(apply_err(&mut s, &["-i", "/no/such/file.csv"]).contains("输入文件不存在"));
+    assert!(apply_err(&mut s, &["-i", &std::env::temp_dir().to_string_lossy()]).contains("不是文件"));
+    let txt = std::env::temp_dir().join(format!("rhumb_cli_{}.txt", std::process::id()));
+    std::fs::write(&txt, "x").unwrap();
+    assert!(apply_err(&mut s, &["-i", &txt.to_string_lossy()]).contains("只支持 CSV、XLS、XLSX"));
+    assert_eq!(s.missing_required(), ["-i", "-d", "-n"], "出错的输入不应生效");
+    s.apply(&a(&["-i", &temp_csv("input_ok")]), true).unwrap();
+}
+
+#[test]
+fn interactive_checks_output_directory() {
+    let mut s = Settings::new();
+    for bad in ["out<dir", "a|b", "what?", "dir ./x*y"] {
+        assert!(apply_err(&mut s, &["-d", bad]).contains("非法字符"), "{bad}");
+    }
+    // 已存在的文件不能当输出文件夹
+    let file = temp_csv("dir_is_file");
+    assert!(apply_err(&mut s, &["-d", &file]).contains("不是文件夹"));
+    // 不存在的文件夹（会自动创建）、已存在的文件夹、.gdb 路径都可以
+    for good in ["new_out_dir", "some/nested/out", "data.gdb"] {
+        s.apply(&a(&["-d", good]), true).unwrap();
+    }
+    s.apply(&a(&["-d", &std::env::temp_dir().to_string_lossy()]), true).unwrap();
+}
+
+#[test]
+fn interactive_checks_coordinate_systems() {
+    let mut s = Settings::new();
+    // 有效写法被接受，且 EPSG 代码规范成 EPSG: 开头
+    s.apply(&a(&["-ics", "4490", "-ocs", "epsg:32630"]), true).unwrap();
+    let x = {
+        s.apply(&a(&["-i", &temp_csv("crs"), "-d", "o", "-n", "P"]), true).unwrap();
+        s.to_args().unwrap()
+    };
+    assert_eq!((x.input_crs.as_deref(), x.output_crs.as_deref()), (Some("EPSG:4490"), Some("EPSG:32630")));
+    // 无效写法：不存在的 EPSG 代码、乱写、不存在的 .prj、不合法的 WKT
+    for bad in ["99999999", "EPSG:abc", "EPSG:", "no_such_crs", "missing.prj", "PROJCS[\"broken\""] {
+        let e = apply_err(&mut s, &["-ocs", bad]);
+        assert!(e.contains("-ocs 坐标系错误"), "{bad}: {e}");
+    }
+    assert!(apply_err(&mut s, &["-ics", "missing.prj"]).contains("PRJ 文件不存在"));
+    // 有效的 .prj 文件与 WKT 文本
+    let wkt = "GEOGCS[\"GCS_WGS_1984\",DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]],PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]]";
+    let prj = std::env::temp_dir().join(format!("rhumb_cli_{}.prj", std::process::id()));
+    std::fs::write(&prj, wkt).unwrap();
+    s.apply(&a(&["-ics", &prj.to_string_lossy()]), true).unwrap();
+    s.apply(&a(&["-ocs", wkt]), true).unwrap();
+    // 出错的输入没有改变已有取值
+    assert_eq!(s.to_args().unwrap().output_crs.as_deref(), Some(wkt));
 }

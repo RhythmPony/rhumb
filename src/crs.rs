@@ -5,7 +5,8 @@ use crate::{error::{RhumbError, Result}, output::PointRecord}; // 错误类型�
 // 按 EPSG 代码创建空间参考；code 是要解析的数字文本，original 是用户原始输入（只用于报错）
 fn from_epsg_text(code: &str, original: &str) -> Result<SpatialRef> {
     let n = code.parse::<u32>().map_err(|_| RhumbError::Crs(format!("无效 EPSG 代码：{original}")))?;
-    Ok(SpatialRef::from_epsg(n)?)
+    // 代码格式正确但 proj.db 里没有这个 EPSG 代码时，GDAL 只返回难懂的错误号，这里换成明确的说明
+    SpatialRef::from_epsg(n).map_err(|_| RhumbError::Crs(format!("EPSG 代码不存在或无法识别：EPSG:{n}")))
 }
 
 // 经度 → UTM 带号（每 6° 一带，带号 = floor((经度+180)/6)+1，限制在 1..=60）
@@ -77,6 +78,10 @@ pub fn resolve_srs(spec: &str) -> Result<SpatialRef> {
         from_epsg_text(t, t)?
     // 情形三：其余视为 WKT 文本，或指向 .prj 文件的路径
     } else {
+        // 写成 .prj 路径但文件不存在：直接说文件不存在，比“WKT 无法解析”更容易看懂
+        if t.to_ascii_lowercase().ends_with(".prj") && !Path::new(t).is_file() {
+            return Err(RhumbError::Crs(format!("PRJ 文件不存在：{t}")));
+        }
         // 如果 t 是一个存在的文件，就读取文件内容当作 WKT；否则把 t 本身当作 WKT 文本
         let wkt = if Path::new(t).is_file() {
             fs::read_to_string(t).map_err(|e| RhumbError::Crs(format!("PRJ 文件读取失败：{e}")))?
