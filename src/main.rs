@@ -27,7 +27,7 @@ fn wait_for_enter() {
 }
 
 // 设置并检查 proj.db（PROJ 做坐标转换必需的数据库）：
-//   1. 优先使用 exe 所在目录下的 proj9/share/proj.db（发布包自带），找到就告诉 GDAL/PROJ；
+//   1. 优先使用 exe 所在目录下的 share/proj9/proj.db（发布包自带），找到就告诉 GDAL/PROJ；
 //   2. 没有的话，接受环境变量 PROJ_DATA / PROJ_LIB 指向的目录（开发、测试环境通常这样配置）；
 //   3. 都找不到就报错返回，避免后面转换时才出现难懂的 GDAL 错误
 fn configure_proj() -> Result<()> {
@@ -35,7 +35,7 @@ fn configure_proj() -> Result<()> {
         .parent()
         .map(|p| p.to_path_buf())
         .unwrap_or_default(); // exe 所在目录
-    let bundled = exe_dir.join("proj9").join("share"); // 发布包自带的 PROJ 数据目录
+    let bundled = exe_dir.join("share").join("proj9"); // 发布包自带的 PROJ 数据目录
     if bundled.join("proj.db").is_file() {
         let dir = bundled.to_string_lossy(); // 路径转字符串
         gdal::config::set_config_option("PROJ_DATA", &dir)?; // PROJ 9+ 读取的环境变量名

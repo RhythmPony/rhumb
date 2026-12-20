@@ -2,6 +2,7 @@
     "version": "2.0.0",
     "options": {
         "env": {
+            "CARGO_BACKTRACE": "1",
             "GDAL_HOME": "E:\\Personal_program\\C_CPP\\GDAL",
             "GDAL_VERSION": "3.10.0",
             "GDAL_STATIC": "1",
