@@ -3,10 +3,11 @@
     "options": {
         "env": {
             "RUST_BACKTRACE": "1",
+            "GDAL_VCPKG": "1",
+            "GDAL_VCPKG_TRIPLET": "x64-windows-static",
+            "VCPKG_ROOT": "${workspaceFolder}\\vcpkg_installed\\x64-windows-static",
             "PKG_CONFIG": "${workspaceFolder}\\vcpkg_installed\\x64-windows-static\\tools\\pkgconf\\pkgconf.exe",
             "PKG_CONFIG_PATH": "${workspaceFolder}\\vcpkg_installed\\x64-windows-static\\lib\\pkgconfig",
-            "PROJ_DATA": "${workspaceFolder}\\vcpkg_installed\\x64-windows-static\\share\\proj9",
-            "PROJ_LIB": "${workspaceFolder}\\build\\rhumb\\share\\proj9"
         }
     },
     "tasks": [

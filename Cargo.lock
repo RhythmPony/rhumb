@@ -446,6 +446,7 @@ dependencies = [
  "csv",
  "encoding_rs",
  "gdal",
+ "gdal-sys",
  "regex",
  "serde",
  "serde_json",
