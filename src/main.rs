@@ -8,29 +8,35 @@ use rhumb::{
 };
 use std::process;
 
-// 在屏幕上打印处理结果摘要
-fn print_summary(out: &RunOutcome) {
+// 把处理结果摘要整理成文本（命令行模式直接打印，交互模式显示在参数界面里）
+fn summary_text(out: &RunOutcome) -> String {
     let report = &out.report;
+    let mut s = String::new();
     if let Some(name) = &out.renamed_to {
-        println!("已存在同名输出，本次改用名称：{name}");
+        s.push_str(&format!("已存在同名输出，本次改用名称：{name}\n"));
     }
-    println!("\nRhumb 处理完成");
-    println!("输入记录：{}", report.input_records);
-    println!("成功记录：{}", report.success_records);
-    println!("失败记录：{}", report.failed_records);
-    println!("输入坐标系：{}", report.input_crs);
-    println!("输出坐标系：{}", report.output_crs);
-    println!("输出文件：{}", report.output_path);
-    println!("处理报告：{}", out.report_path.display());
+    s.push_str("Rhumb 处理完成\n");
+    s.push_str(&format!("输入记录：{}\n", report.input_records));
+    s.push_str(&format!("成功记录：{}\n", report.success_records));
+    s.push_str(&format!("失败记录：{}\n", report.failed_records));
+    s.push_str(&format!("输入坐标系：{}\n", report.input_crs));
+    s.push_str(&format!("输出坐标系：{}\n", report.output_crs));
+    s.push_str(&format!("输出文件：{}\n", report.output_path));
+    s.push_str(&format!("处理报告：{}\n", out.report_path.display()));
     if let Some(p) = &report.error_report {
-        println!("错误记录：{}", p);
+        s.push_str(&format!("错误记录：{p}\n"));
     }
+    s
 }
 
-// 执行一次转换并打印摘要（命令行模式与交互模式共用）
+// 执行一次转换，返回结果摘要文本（交互模式用）
+pub fn convert_text(args: &Args) -> Result<String> {
+    Ok(summary_text(&pipeline::run(args)?))
+}
+
+// 执行一次转换并打印摘要（命令行模式用）
 pub fn execute(args: &Args) -> Result<()> {
-    let out = pipeline::run(args)?;
-    print_summary(&out);
+    println!("\n{}", convert_text(args)?.trim_end());
     Ok(())
 }
 

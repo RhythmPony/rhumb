@@ -452,7 +452,7 @@ fn interactive_mode_accumulates_parameters_overrides_and_runs() {
     let input = write_csv(&d, "in.csv", "ID,LNG,LAT\n1,-4.0,5.3\n2,-4.1,5.4\n");
     let out = d.join("out");
     let script = format!(
-        "-i \"{}\"\n-d \"{}\" -n Wrong\n-n Right -ocs EPSG:4326\n-ocs 32630\n-o maybe\n?\n? -ics\n\nq\n",
+        "-i \"{}\"\n-d \"{}\" -n Wrong\n-n Right -ocs EPSG:4326\n-ocs 32630\n-o maybe\n?\n? -ics\n\n\nq\n",
         s(&input),
         s(&out)
     );
@@ -471,6 +471,9 @@ fn interactive_mode_accumulates_parameters_overrides_and_runs() {
     // 空行开始转换：用的是最后一次输入的名称和输出坐标系
     assert!(so.contains("Rhumb 处理完成") && so.contains("输出坐标系：EPSG:32630"), "{so}");
     assert!(out.join("Right.shp").exists() && !out.join("Wrong.shp").exists());
+    // 转换完成后不退出，继续等待：再按一次回车就是下一次转换（不覆盖，自动改名为 Right_1）
+    assert!(out.join("Right_1.shp").exists(), "第二次转换应当生成 Right_1.shp");
+    assert!(so.contains("上次转换结果：") && so.contains("已存在同名输出，本次改用名称：Right_1"), "{so}");
 }
 
 #[test]
