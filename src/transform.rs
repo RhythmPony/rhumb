@@ -7,15 +7,19 @@ pub struct TransformOutcome {
     pub failed: Vec<(PointRecord, String)>,
 }
 
-// 把所有点从 WGS 84 经纬度转换为目标坐标系
-// 个别点转换失败（如落在目标投影的有效范围之外）不再中止整个任务，而是放进 failed，由调用方记入错误报告
+// 把所有点从 WGS 84 经纬度转换为目标坐标系（输入坐标系固定为 EPSG:4326，是 transform_from 的简写）
 pub fn transform_all(points: Vec<PointRecord>, target: &SpatialRef) -> Result<TransformOutcome> {
-    // 源坐标系：EPSG:4326（WGS 84 经纬度）；输入经纬度统一按它解释
-    let mut source = SpatialRef::from_epsg(4326)?;
     // GDAL 3 起 EPSG:4326 默认轴顺序是“纬度, 经度”；这里强制改为传统 GIS 顺序“经度, 纬度”(x=经度, y=纬度)
+    let mut source = SpatialRef::from_epsg(4326)?;
     source.set_axis_mapping_strategy(AxisMappingStrategy::TraditionalGisOrder);
-    // 创建 源→目标 的坐标转换器；失败（例如缺少 proj.db）时转成 Transform 错误
-    let ct = CoordTransform::new(&source, target).map_err(|e| RhumbError::Transform(e.to_string()))?;
+    transform_from(points, &source, target)
+}
+
+// 把所有点从输入坐标系 source 转换为目标坐标系 target（source 的轴顺序须为传统 GIS 顺序，crs::resolve_srs 已保证）
+// 个别点转换失败（如落在目标投影的有效范围之外）不再中止整个任务，而是放进 failed，由调用方记入错误报告
+pub fn transform_from(points: Vec<PointRecord>, source: &SpatialRef, target: &SpatialRef) -> Result<TransformOutcome> {
+    // 创建 输入→目标 的坐标转换器；失败（例如缺少 proj.db）时转成 Transform 错误
+    let ct = CoordTransform::new(source, target).map_err(|e| RhumbError::Transform(e.to_string()))?;
     let mut outcome = TransformOutcome { ok: Vec::with_capacity(points.len()), failed: Vec::new() };
     if points.is_empty() {
         return Ok(outcome);

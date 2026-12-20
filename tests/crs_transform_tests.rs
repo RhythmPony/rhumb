@@ -90,3 +90,23 @@ fn empty_input_is_fine() {
     let out = transform::transform_all(vec![], &target).unwrap();
     assert!(out.ok.is_empty() && out.failed.is_empty());
 }
+
+#[test]
+fn input_crs_defaults_to_wgs84_and_accepts_aliases() {
+    assert_eq!(crs::describe(&crs::resolve_input(None).unwrap()), "EPSG:4326");
+    for (spec, expect) in [("WGS84", "EPSG:4326"), ("wgs 84", "EPSG:4326"), ("CGCS2000", "EPSG:4490"), ("EPSG:32630", "EPSG:32630")] {
+        assert_eq!(crs::describe(&crs::resolve_input(Some(spec)).unwrap()), expect, "{spec}");
+    }
+    assert!(crs::resolve_input(Some("EPSG:abc")).is_err());
+}
+
+#[test]
+fn transform_from_projected_input_and_auto_utm_from_projected_points() {
+    let src = crs::resolve_input(Some("EPSG:32630")).unwrap();
+    let pts = vec![pt(2, 250643.2616, 589597.1677)];
+    // 自动选带：先换算成经纬度（约 -5.25°, 5.33°）→ 30N 带
+    assert_eq!(crs::describe(&crs::resolve_target_from(None, &pts, &src).unwrap()), "EPSG:32630");
+    let wgs = crs::resolve_target_from(Some("EPSG:4326"), &pts, &src).unwrap();
+    let out = transform::transform_from(pts, &src, &wgs).unwrap();
+    assert!((out.ok[0].x + 5.25).abs() < 1e-6 && (out.ok[0].y - 5.33).abs() < 1e-6);
+}

@@ -11,6 +11,7 @@ pub struct ProcessingReport {
     pub input: String,             // 输入文件路径
     pub output_directory: String,  // 输出目录（或 .gdb 路径）
     pub output_name: String,       // 输出名称
+    pub input_crs: String,         // 输入坐标系描述（如 EPSG:4326）
     pub output_crs: String,        // 输出坐标系描述（如 EPSG:32630）
     pub input_records: usize,      // 输入数据行数
     pub success_records: usize,    // 成功转换的记录数
@@ -34,6 +35,7 @@ impl ProcessingReport {
             input: input.into(),
             output_directory: dir.into(),
             output_name: name.into(),
+            input_crs: String::new(),  // 稍后填
             output_crs: String::new(), // 稍后填
             input_records: 0,
             success_records: 0,

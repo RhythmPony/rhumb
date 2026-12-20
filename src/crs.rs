@@ -1,5 +1,5 @@
 use std::{fs, path::Path}; // fs：读取 .prj 文件；Path：判断路径是否为文件
-use gdal::spatial_ref::{AxisMappingStrategy, SpatialRef}; // GDAL 的坐标轴顺序策略与空间参考对象
+use gdal::spatial_ref::{AxisMappingStrategy, CoordTransform, SpatialRef}; // GDAL 的坐标轴顺序策略与空间参考对象
 use crate::{error::{RhumbError, Result}, output::PointRecord}; // 错误类型，以及点记录（自动选带时需要读取经纬度）
 
 // 按 EPSG 代码创建空间参考；code 是要解析的数字文本，original 是用户原始输入（只用于报错）
@@ -40,7 +40,7 @@ fn auto_utm(points: &[PointRecord]) -> Result<SpatialRef> {
     // UTM 只定义在约 80°S 到 84°N 之间，平均纬度超出则要求用户手动指定
     if !(-80.0..=84.0).contains(&mean_lat) {
         return Err(RhumbError::Crs(format!(
-            "平均纬度 {mean_lat:.6}° 超出常规 UTM 自动选带范围（约 80°S 至 84°N），请使用 -cs 指定适当投影。"
+            "平均纬度 {mean_lat:.6}° 超出常规 UTM 自动选带范围（约 80°S 至 84°N），请使用 -ocs 指定适当投影。"
         )));
     }
     // 跨 180° 经线：数据在原始经度上跨度很大（>180°），但“+360 偏移”后跨度明显更小，此时改用偏移后的范围
@@ -54,39 +54,83 @@ fn auto_utm(points: &[PointRecord]) -> Result<SpatialRef> {
     let (lo_zone, hi_zone) = (utm_zone(wrap_lon(lo)), utm_zone(wrap_lon(hi)));
     if lo_zone != hi_zone {
         eprintln!(
-            "[WARNING] 输入数据跨越 UTM 分带边界（第 {lo_zone} 带至第 {hi_zone} 带），自动选择第 {zone} 带（以经度范围中心为准）；建议根据工程控制网指定 -cs。"
+            "[WARNING] 输入数据跨越 UTM 分带边界（第 {lo_zone} 带至第 {hi_zone} 带），自动选择第 {zone} 带（以经度范围中心为准）；建议根据工程控制网指定 -ocs。"
         );
     }
     Ok(SpatialRef::from_epsg(epsg)?) // 按计算出的 EPSG 代码创建空间参考
 }
 
-// 确定输出坐标系：用户给了 -cs 就按它解析，否则按数据范围自动选 UTM 带
-pub fn resolve_target(spec: Option<&str>, points: &[PointRecord]) -> Result<SpatialRef> {
-    let mut srs = if let Some(s) = spec {
-        let t = s.trim(); // 去首尾空白
-        // 情形一：以 "EPSG:" 开头（不区分大小写），后面是代码，如 EPSG:32630
-        if t.get(..5).map(|p| p.eq_ignore_ascii_case("EPSG:")).unwrap_or(false) {
-            from_epsg_text(&t[5..], t)? // 冒号后的数字部分
-        // 情形二：全是数字，当作 EPSG 代码，如 32630（空串也会走到这里，随后解析失败报错）
-        } else if t.chars().all(|c| c.is_ascii_digit()) {
-            from_epsg_text(t, t)?
-        // 情形三：其余视为 WKT 文本，或指向 .prj 文件的路径
-        } else {
-            // 如果 t 是一个存在的文件，就读取文件内容当作 WKT；否则把 t 本身当作 WKT 文本
-            let wkt = if Path::new(t).is_file() {
-                fs::read_to_string(t).map_err(|e| RhumbError::Crs(format!("PRJ 文件读取失败：{e}")))?
-            } else {
-                t.to_string()
-            };
-            // 解析 WKT；失败则报“无法解析”
-            SpatialRef::from_wkt(&wkt).map_err(|e| RhumbError::Crs(format!("WKT/PRJ 无法解析：{e}")))?
-        }
+// 把用户写的坐标系说明解析成空间参考（输入、输出坐标系共用）：
+//   常用别名（不区分大小写）：WGS84 / WGS 84 → EPSG:4326；CGCS2000 → EPSG:4490
+//   EPSG:xxxx 或纯数字代码；WKT 文本；.prj 文件路径
+pub fn resolve_srs(spec: &str) -> Result<SpatialRef> {
+    let t = spec.trim(); // 去首尾空白
+    let mut srs = if t.eq_ignore_ascii_case("WGS84") || t.eq_ignore_ascii_case("WGS 84") {
+        from_epsg_text("4326", t)?
+    } else if t.eq_ignore_ascii_case("CGCS2000") {
+        from_epsg_text("4490", t)?
+    // 情形一：以 "EPSG:" 开头（不区分大小写），后面是代码，如 EPSG:32630
+    } else if t.get(..5).map(|p| p.eq_ignore_ascii_case("EPSG:")).unwrap_or(false) {
+        from_epsg_text(&t[5..], t)? // 冒号后的数字部分
+    // 情形二：全是数字，当作 EPSG 代码，如 32630（空串也会走到这里，随后解析失败报错）
+    } else if t.chars().all(|c| c.is_ascii_digit()) {
+        from_epsg_text(t, t)?
+    // 情形三：其余视为 WKT 文本，或指向 .prj 文件的路径
     } else {
-        auto_utm(points)?
+        // 如果 t 是一个存在的文件，就读取文件内容当作 WKT；否则把 t 本身当作 WKT 文本
+        let wkt = if Path::new(t).is_file() {
+            fs::read_to_string(t).map_err(|e| RhumbError::Crs(format!("PRJ 文件读取失败：{e}")))?
+        } else {
+            t.to_string()
+        };
+        // 解析 WKT；失败则报“无法解析”
+        SpatialRef::from_wkt(&wkt).map_err(|e| RhumbError::Crs(format!("WKT/PRJ 无法解析：{e}")))?
     };
     // 统一坐标轴顺序为传统 GIS 顺序（x=东/经度，y=北/纬度），避免 GDAL 3 的“纬度在前”顺序造成 x、y 颠倒
     srs.set_axis_mapping_strategy(AxisMappingStrategy::TraditionalGisOrder);
     Ok(srs)
+}
+
+// 确定输入坐标系：用户给了 -ics 就按它解析，否则默认 WGS 84（EPSG:4326）
+pub fn resolve_input(spec: Option<&str>) -> Result<SpatialRef> {
+    resolve_srs(spec.unwrap_or("EPSG:4326"))
+}
+
+// 确定输出坐标系（输入按 WGS 84 经纬度解释）：用户给了 -ocs 就按它解析，否则按数据范围自动选 UTM 带
+pub fn resolve_target(spec: Option<&str>, points: &[PointRecord]) -> Result<SpatialRef> {
+    match spec {
+        Some(s) => resolve_srs(s),
+        None => auto_utm(points),
+    }
+}
+
+// 同上，但输入坐标系可以是任意坐标系：
+//   输入是地理坐标系（经纬度，含 CGCS2000 等）→ 直接用经纬度选带；
+//   输入是投影坐标系（X/Y 为米）→ 先把点转换成经纬度再选带
+pub fn resolve_target_from(spec: Option<&str>, points: &[PointRecord], input: &SpatialRef) -> Result<SpatialRef> {
+    if let Some(s) = spec {
+        return resolve_srs(s);
+    }
+    if input.is_geographic() {
+        return auto_utm(points);
+    }
+    let mut geo = SpatialRef::from_epsg(4326)?;
+    geo.set_axis_mapping_strategy(AxisMappingStrategy::TraditionalGisOrder);
+    let ct = CoordTransform::new(input, &geo).map_err(|e| RhumbError::Crs(format!("输入坐标系无法转换为经纬度以自动选择 UTM 带：{e}")))?;
+    let mut lonlat: Vec<PointRecord> = Vec::with_capacity(points.len());
+    for p in points {
+        let (mut x, mut y, mut z) = ([p.longitude], [p.latitude], [0.0]);
+        if ct.transform_coords(&mut x, &mut y, &mut z).is_ok() && x[0].is_finite() && y[0].is_finite() {
+            let mut q = p.clone();
+            q.longitude = x[0];
+            q.latitude = y[0];
+            lonlat.push(q);
+        }
+    }
+    if lonlat.is_empty() {
+        return Err(RhumbError::Crs("所有点都无法从输入坐标系转换为经纬度，无法自动选择 UTM 带，请使用 -ocs 指定输出坐标系。".into()));
+    }
+    auto_utm(&lonlat)
 }
 
 // 把空间参考描述成短文本：有权威代码就写 "EPSG:xxxx"，否则写“自定义坐标系”（用于报告）

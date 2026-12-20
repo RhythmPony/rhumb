@@ -7,7 +7,7 @@
             "request": "launch",
             "program": "${workspaceFolder}/target/debug/rhumb.exe",
             "args": [
-                "-h",
+                "?",
             ],
             "cwd": "${workspaceFolder}",
             "preLaunchTask": "dev",

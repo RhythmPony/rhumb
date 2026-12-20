@@ -128,7 +128,7 @@ fn chinese_csv_to_gdb_keeps_chinese_field_and_layer_names() {
     let d = workdir("gdb");
     let input = write_csv(&d, "in.csv", CSV);
     let gdb = d.join("data.gdb");
-    let o = run(&["-i", s(&input), "-d", s(&gdb), "-n", "控制点", "-cs", "EPSG:32630"]);
+    let o = run(&["-i", s(&input), "-d", s(&gdb), "-n", "控制点", "-ocs", "EPSG:32630"]);
     assert!(o.status.success(), "{}", stderr(&o));
 
     let ds = Dataset::open(&gdb).unwrap();
@@ -189,7 +189,7 @@ fn override_y_replaces_the_existing_output() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0][2].as_deref(), Some("only"));
     // 长参数写法同样有效
-    assert!(run(&["--input", s(&second), "--directory", s(&out), "--name", "P", "--override", "y"]).status.success());
+    assert!(run(&["-i", s(&second), "-d", s(&out), "-n", "P", "-o", "y"]).status.success());
 }
 
 #[test]
@@ -367,7 +367,7 @@ fn coordinate_notations_work_end_to_end() {
 \"5,25\",\"-5°15'30\"\"\"\n";
     let input = write_csv(&d, "in.csv", csv);
     let out = d.join("out");
-    let o = run(&["-i", s(&input), "-d", s(&out), "-n", "N", "-cs", "EPSG:4326"]);
+    let o = run(&["-i", s(&input), "-d", s(&out), "-n", "N", "-ocs", "EPSG:4326"]);
     assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
     let (fields, rows) = read_layer(&Dataset::open(out.join("N.shp")).unwrap(), None);
     let i = fields.iter().position(|f| f.0 == "LNG_DD").unwrap();
@@ -391,36 +391,94 @@ fn output_name_help_is_not_mistaken_for_help() {
     assert!(!stdout(&o).contains("用法："));
 }
 
+// 带 stdin 内容运行（交互模式）
+fn run_with_stdin(args: &[&str], input: &str) -> Output {
+    use std::io::Write;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rhumb"))
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap(); // 写完即关闭 stdin（相当于输入结束）
+    child.wait_with_output().unwrap()
+}
+
 #[test]
 fn help_variants() {
-    // 无参数：完整帮助；stdin 关闭使“按回车退出”立刻返回；不应出现字面量 \n
-    let o = Command::new(env!("CARGO_BIN_EXE_rhumb")).stdin(std::process::Stdio::null()).output().unwrap();
+    // ? ：完整帮助，不等待回车
+    let o = run(&["?"]);
     let out = stdout(&o);
     assert!(o.status.success());
-    assert!(out.contains("用法：") && out.contains("--override") && out.contains("--longitude") && out.contains("填充的 DMS"));
+    assert!(out.contains("用法：rhumb") && out.contains("-ics") && out.contains("-ocs") && out.contains("填充的 DMS"));
+    assert!(!out.contains("--") && !out.contains("-h,"), "帮助里不应再有长参数或 -h");
     assert!(!out.contains("\\n"), "不应出现字面量 \\n");
-    assert!(out.contains("\n按回车键退出..."));
-    // 有参数的帮助不会等待回车，也不会打印“按回车键退出”
-    for first in ["-h", "--help", "?"] {
-        let o = run(&[first]);
-        assert!(o.status.success());
-        assert!(stdout(&o).contains("用法：") && !stdout(&o).contains("按回车键退出"));
-    }
-    // -h 后跟参数名：只显示这些参数的详细说明
-    let o = run(&["-h", "-seq", "--override"]);
+    assert!(!out.contains("按回车键退出"));
+    // ? 后跟参数名：只显示这些参数的详细说明
+    let o = run(&["?", "-seq", "-o", "-ics"]);
     assert!(o.status.success());
     let out = stdout(&o);
-    assert!(out.contains("-seq, --sequence") && out.contains("-o, --override") && out.contains("数字 → 文字 → 空值"));
+    assert!(out.contains("-seq <sequence_field>") && out.contains("-o <y|n>") && out.contains("-ics <input_coordinate_system>") && out.contains("数字 → 文字 → 空值"));
     assert!(!out.contains("用法："), "只应显示被点名的参数");
     // 未知的参数名
-    let o = run(&["-h", "-zzz"]);
+    let o = run(&["?", "-zzz"]);
     assert_eq!(o.status.code(), Some(2));
     assert!(stderr(&o).contains("没有名为 -zzz 的参数"));
-    // 帮助参数不在第一个位置 / 单独的 help
-    let o = run(&["-i", "a.csv", "-h"]);
+    // 帮助参数不在第一个位置；-h / --help / help 都已不是帮助
+    let o = run(&["-i", "a.csv", "?"]);
     assert_eq!(o.status.code(), Some(2));
     assert!(stderr(&o).contains("只能作为第一个参数"));
-    assert_eq!(run(&["help"]).status.code(), Some(2));
+    for bad in ["-h", "--help", "help"] {
+        let o = run(&[bad]);
+        assert_eq!(o.status.code(), Some(2), "{bad}");
+        assert!(stderr(&o).contains("未知参数"), "{bad}");
+    }
+}
+
+#[test]
+fn no_args_shows_the_banner_and_waits_for_input() {
+    // 无参数（双击）：先显示提示信息，然后等待输入；stdin 关闭（输入结束）时正常退出
+    let o = run_with_stdin(&[], "");
+    assert!(o.status.success());
+    let out = stdout(&o);
+    assert!(out.starts_with("用法：rhumb -i input_path -d output_directory -n output_name [-ics <input_coordinate_system>] [-ocs <output_coordinate_system>] [-seq <sequence_field>] [-lng <longitude_field>] [-lat <latitude_field>] [-o <y|n>]\n更多帮助请输入?\n"), "{out}");
+    assert!(!out.contains("按回车键退出"));
+}
+
+#[test]
+fn interactive_mode_accumulates_parameters_overrides_and_runs() {
+    let d = workdir("interactive");
+    let input = write_csv(&d, "in.csv", "ID,LNG,LAT\n1,-4.0,5.3\n2,-4.1,5.4\n");
+    let out = d.join("out");
+    let script = format!(
+        "-i \"{}\"\n-d \"{}\" -n Wrong\n-n Right -ocs EPSG:4326\n-ocs 32630\n-o maybe\n?\n? -ics\n\nq\n",
+        s(&input),
+        s(&out)
+    );
+    let o = run_with_stdin(&[], &script);
+    let so = stdout(&o);
+    assert!(o.status.success(), "{so}{}", stderr(&o));
+    // 每次输入后显示当前参数和默认值；后输入的覆盖先前的
+    assert!(so.contains("还需要输入：-d -n"), "{so}");
+    assert!(so.contains("WGS84（默认）") && so.contains("自动选择 WGS 84 / UTM（默认）"), "{so}");
+    assert!(so.contains("参数已齐全"), "{so}");
+    // 无效输入只报错，不影响已有参数
+    assert!(stderr(&o).contains("-o 只接受 y 或 n"), "{}", stderr(&o));
+    // 帮助：完整帮助与单项帮助
+    assert!(so.contains("必需参数：") && so.contains("可选参数："), "{so}");
+    assert!(so.contains("输入表中经度（X）、纬度（Y）所在的坐标系"), "{so}");
+    // 空行开始转换：用的是最后一次输入的名称和输出坐标系
+    assert!(so.contains("Rhumb 处理完成") && so.contains("输出坐标系：EPSG:32630"), "{so}");
+    assert!(out.join("Right.shp").exists() && !out.join("Wrong.shp").exists());
+}
+
+#[test]
+fn interactive_run_reports_missing_parameters_and_keeps_going() {
+    let o = run_with_stdin(&[], "\n-i a.csv\n\nq\n");
+    assert!(o.status.success());
+    let e = stderr(&o);
+    assert!(e.contains("缺少必需参数 -i") && e.contains("缺少必需参数 -d"), "{e}");
 }
 
 #[test]
@@ -447,7 +505,7 @@ fn missing_proj_db_is_an_error_but_help_still_works() {
     let o = Command::new(bin).args(["-i", s(&input), "-d", s(&out), "-n", "P"]).env("PROJ_DATA", s(&d)).env_remove("PROJ_LIB").output().unwrap();
     assert_eq!(o.status.code(), Some(2));
     // 显示帮助不需要 proj.db
-    let o = Command::new(bin).arg("-h").env_remove("PROJ_DATA").env_remove("PROJ_LIB").output().unwrap();
+    let o = Command::new(bin).arg("?").env_remove("PROJ_DATA").env_remove("PROJ_LIB").output().unwrap();
     assert!(o.status.success());
 }
 
@@ -477,4 +535,80 @@ fn gbk_semicolon_csv_works_end_to_end() {
     let (fields, rows) = read_layer(&Dataset::open(out.join("G.shp")).unwrap(), None);
     assert_eq!(&names(&fields)[..3], ["经度", "纬度", "名称"]);
     assert_eq!(rows[0][2].as_deref(), Some("测试点"));
+}
+
+// ---- 输入坐标系 -ics ----
+
+// 读取第一个要素的点坐标
+fn first_point(shp: &Path) -> (f64, f64) {
+    let ds = Dataset::open(shp).unwrap();
+    let mut layer = ds.layer(0).unwrap();
+    let f = layer.features().next().unwrap();
+    let (x, y, _) = f.geometry().unwrap().get_point(0);
+    (x, y)
+}
+
+#[test]
+fn projected_input_is_converted_to_the_requested_output_crs() {
+    let d = workdir("ics_proj");
+    // EPSG:32630 下的 (250643.2616, 589597.1677) 即 WGS 84 的 (-5.25, 5.33)
+    let input = write_csv(&d, "in.csv", "ID,X,Y\n1,250643.2616,589597.1677\n");
+    let out = d.join("out");
+    let o = run(&["-i", s(&input), "-d", s(&out), "-n", "P", "-ics", "EPSG:32630", "-ocs", "4326"]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert!(stdout(&o).contains("输入坐标系：EPSG:32630") && stdout(&o).contains("输出坐标系：EPSG:4326"), "{}", stdout(&o));
+    let (x, y) = first_point(&out.join("P.shp"));
+    assert!((x + 5.25).abs() < 1e-6 && (y - 5.33).abs() < 1e-6, "{x},{y}");
+    // 报告里记录输入坐标系；原始 X/Y 保存在 LNG_DD / LAT_DD
+    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(out.join("P_report.json")).unwrap()).unwrap();
+    assert_eq!(json["input_crs"], "EPSG:32630");
+    let (_, rows) = read_layer(&Dataset::open(out.join("P.shp")).unwrap(), None);
+    assert!(rows[0][4].as_deref().unwrap().starts_with("250643.26"), "{:?}", rows[0]);
+}
+
+#[test]
+fn projected_input_without_output_crs_selects_utm_from_its_lonlat() {
+    let d = workdir("ics_auto");
+    let input = write_csv(&d, "in.csv", "X,Y\n250643.2616,589597.1677\n");
+    let out = d.join("out");
+    let o = run(&["-i", s(&input), "-d", s(&out), "-n", "P", "-ics", "32630"]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert!(stdout(&o).contains("输出坐标系：EPSG:32630"), "{}", stdout(&o));
+    let (x, y) = first_point(&out.join("P.shp"));
+    assert!((x - 250643.2616).abs() < 0.01 && (y - 589597.1677).abs() < 0.01, "{x},{y}");
+}
+
+#[test]
+fn geographic_input_crs_other_than_wgs84_is_accepted_and_ranges_are_still_checked() {
+    let d = workdir("ics_cgcs");
+    let input = write_csv(&d, "in.csv", "LNG,LAT\n-4.0,5.3\n500000,5.3\n");
+    let out = d.join("out");
+    let o = run(&["-i", s(&input), "-d", s(&out), "-n", "P", "-ics", "CGCS2000", "-ocs", "WGS84"]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert!(stdout(&o).contains("输入坐标系：EPSG:4490") && stdout(&o).contains("成功记录：1") && stdout(&o).contains("失败记录：1"), "{}", stdout(&o));
+    let (x, y) = first_point(&out.join("P.shp"));
+    assert!((x + 4.0).abs() < 1e-4 && (y - 5.3).abs() < 1e-4, "{x},{y}");
+}
+
+#[test]
+fn default_input_crs_is_wgs84_so_projected_numbers_are_rejected() {
+    let d = workdir("ics_default");
+    let input = write_csv(&d, "in.csv", "X,Y\n250643.2616,589597.1677\n");
+    let out = d.join("out");
+    let o = run(&["-i", s(&input), "-d", s(&out), "-n", "P"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(stderr(&o).contains("没有可输出的有效坐标记录"), "{}", stderr(&o));
+    let o = run(&["-i", s(&input), "-d", s(&out), "-n", "P", "-ics", "WGS84"]); // 显式写 WGS84 与默认一致
+    assert_eq!(o.status.code(), Some(2));
+}
+
+#[test]
+fn bad_input_crs_is_a_clear_error_before_anything_is_written() {
+    let d = workdir("ics_bad");
+    let input = write_csv(&d, "in.csv", "LNG,LAT\n1,2\n");
+    let out = d.join("out");
+    let o = run(&["-i", s(&input), "-d", s(&out), "-n", "P", "-ics", "EPSG:abc"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(stderr(&o).contains("无效 EPSG 代码"), "{}", stderr(&o));
+    assert!(!out.exists());
 }
