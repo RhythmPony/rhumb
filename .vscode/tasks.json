@@ -3,12 +3,10 @@
     "options": {
         "env": {
             "RUST_BACKTRACE": "1",
-            "GDAL_HOME": "E:\\Personal_program\\C_CPP\\GDAL",
-            "GDAL_VERSION": "3.10.0",
-            "GDAL_STATIC": "1",
-            "RUSTFLAGS": "-C target-feature=+crt-static",
-            "PROJ_DATA": "${workspaceFolder}\\build\\rhumb\\proj9\\share",
-            "PROJ_LIB": "${workspaceFolder}\\build\\rhumb\\proj9\\share"
+            "PKG_CONFIG": "${workspaceFolder}\\vcpkg_installed\\x64-windows-static\\tools\\pkgconf\\pkgconf.exe",
+            "PKG_CONFIG_PATH": "${workspaceFolder}\\vcpkg_installed\\x64-windows-static\\lib\\pkgconfig",
+            "PROJ_DATA": "${workspaceFolder}\\vcpkg_installed\\x64-windows-static\\share\\proj9",
+            "PROJ_LIB": "${workspaceFolder}\\build\\rhumb\\share\\proj9"
         }
     },
     "tasks": [
