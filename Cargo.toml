@@ -15,21 +15,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 
-gdal-sys = { version = "0.12.0", optional = true }
-gdal-src = { version = "0.3.0+3.12.1", default-features = false, optional = true }
-
-[features]
-default = []
-
-# 精简静态 GDAL
-bundled-gdal = [
-    "dep:gdal-sys",
-    "dep:gdal-src",
-    "gdal-sys/bundled",
-    "gdal-src/driver_shape",
-    "gdal-src/driver_openfilegdb",
-]
-
 [profile.dev]
 opt-level = 0
 debug = 2
