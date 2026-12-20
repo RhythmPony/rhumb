@@ -6,10 +6,12 @@
             "type": "lldb",
             "request": "launch",
             "program": "${workspaceFolder}/target/debug/rhumb.exe",
-            "args": [
-                "?",
-            ],
+            "args": [],
             "cwd": "${workspaceFolder}",
+            // 调试时 proj.db 的位置（vcpkg 安装目录），不用复制到 target/debug/share/proj9
+            "env": {
+                "PROJ_DATA": "${workspaceFolder}\\vcpkg_installed\\x64-windows-static\\share\\proj"
+            },
             "preLaunchTask": "dev",
         },
     ]

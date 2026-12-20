@@ -24,8 +24,24 @@ fn help(v: &[&str]) -> Vec<String> {
     }
 }
 
+// 交互模式校验坐标系要用到 proj.db（在测试进程内部调用 GDAL）：
+// 用户/任务已经设置了 PROJ_DATA 或 PROJ_LIB 就不动；否则使用 vcpkg 安装目录里的 share/proj
+fn ensure_proj() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        if std::env::var_os("PROJ_DATA").is_some() || std::env::var_os("PROJ_LIB").is_some() {
+            return;
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("vcpkg_installed").join("x64-windows-static").join("share").join("proj");
+        if dir.join("proj.db").is_file() {
+            std::env::set_var("PROJ_DATA", dir);
+        }
+    });
+}
+
 // 交互模式的即时校验要检查文件是否存在：在系统临时目录里建一个真实的小 CSV，返回路径
 fn temp_csv(tag: &str) -> String {
+    ensure_proj(); // 用到 temp_csv 的测试都会在交互模式里校验坐标系
     let p = std::env::temp_dir().join(format!("rhumb_cli_{}_{tag}.csv", std::process::id()));
     std::fs::write(&p, "LNG,LAT\n1,2\n").unwrap();
     p.to_string_lossy().to_string()
@@ -237,6 +253,7 @@ fn epsg_codes_are_normalized_to_epsg_prefix() {
 // ---- 交互模式的即时校验 ----
 
 fn apply_err(s: &mut Settings, v: &[&str]) -> String {
+    ensure_proj();
     s.apply(&a(v), true).unwrap_err().to_string()
 }
 
@@ -270,6 +287,7 @@ fn interactive_checks_output_directory() {
 
 #[test]
 fn interactive_checks_coordinate_systems() {
+    ensure_proj();
     let mut s = Settings::new();
     // 有效写法被接受，且 EPSG 代码规范成 EPSG: 开头
     s.apply(&a(&["-ics", "4490", "-ocs", "epsg:32630"]), true).unwrap();
