@@ -9,7 +9,6 @@
             "PKG_CONFIG": "${workspaceFolder}\\vcpkg_installed\\x64-windows\\tools\\pkgconf\\pkgconf.exe",
             "PKG_CONFIG_PATH": "${workspaceFolder}\\vcpkg_installed\\x64-windows\\lib\\pkgconfig",
             "PROJ_DATA": "${workspaceFolder}\\vcpkg_installed\\x64-windows\\share\\proj",
-            "PATH": "${workspaceFolder}\\vcpkg_installed\\x64-windows\\bin;${env:PATH}",
         }
     },
     "tasks": [
