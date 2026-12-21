@@ -434,7 +434,7 @@ fn help_variants() {
     let o = run(&["?", "-seq", "-o", "-ics"]);
     assert!(o.status.success());
     let out = stdout(&o);
-    assert!(out.contains("-seq <sequence_field>") && out.contains("-o <y|n>") && out.contains("-ics <input_coordinate_system>") && out.contains("数字 → 文字 → 空值"));
+    assert!(out.contains("-seq <sequence_field>") && out.contains("-o <y|n>") && out.contains("-ics <input_coordinate_system>") && out.contains("空值最后"));
     assert!(!out.contains("用法："), "只应显示被点名的参数");
     // 未知的参数名
     let o = run(&["?", "-zzz"]);
@@ -482,7 +482,7 @@ fn interactive_mode_accumulates_parameters_overrides_and_runs() {
     assert!(so.contains("-o 只接受 y 或 n"), "{so}");
     // 帮助：完整帮助与单项帮助
     assert!(so.contains("必需参数：") && so.contains("可选参数："), "{so}");
-    assert!(so.contains("输入表中经度（X）、纬度（Y）所在的坐标系"), "{so}");
+    assert!(so.contains("输入表中经纬度所在的坐标系"), "{so}");
     // 空行开始转换：用的是最后一次输入的名称和输出坐标系
     assert!(so.contains("Rhumb 处理完成") && so.contains("输出坐标系：EPSG:32630"), "{so}");
     assert!(out.join("Right.shp").exists() && !out.join("Wrong.shp").exists());
