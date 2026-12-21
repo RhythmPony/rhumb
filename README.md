@@ -33,7 +33,7 @@ rhumb -i points.csv -d ./data.gdb -n ControlPoints -lng Longitude -lat Latitude
 
 ## 构建
 
-本项目通过 vcpkg 静态链接 GDAL 等 C 库，所以要先下载并编译这些 C 库，再用 cargo 构建。
+本项目通过 vcpkg 动态链接 GDAL 等 C 库，所以要先下载并编译这些 C 库，再用 cargo 构建。
 
 ### 1. 编译 C 库
 
@@ -41,10 +41,10 @@ rhumb -i points.csv -d ./data.gdb -n ControlPoints -lng Longitude -lat Latitude
 
 ```powershell
 vcpkg x-update-baseline --add-initial-baseline
-vcpkg install --triplet x64-windows-static
+vcpkg install --triplet x64-windows
 ```
 
-等待编译完成（时间较长）。完成后项目根目录下会生成 `vcpkg_installed/x64-windows-static/`。
+等待编译完成（时间较长）。完成后项目根目录下会生成 `vcpkg_installed/x64-windows/`。
 
 ### 2. 在 VS Code 中构建、调试、测试
 
@@ -60,18 +60,27 @@ vcpkg install --triplet x64-windows-static
 
 发行构建的程序位于 `target/release/rhumb.exe`。
 
-### 3. 放置 proj.db
+### 3. 放置 DLL 和 proj.db
 
-坐标转换需要 PROJ 数据库。把
+程序动态链接 GDAL 等库，运行时需要 DLL。把
 
 ```
-vcpkg_installed/x64-windows-static/share/proj/proj.db
+vcpkg_installed/x64-windows/bin/*.dll
+```
+
+全部复制到 `rhumb.exe` 同一目录下。
+
+坐标转换还需要 PROJ 数据库。把
+
+```
+vcpkg_installed/x64-windows/share/proj/proj.db
 ```
 
 复制到 `rhumb.exe` 旁边的 `share` 目录下，使发布目录成为：
 
 ```
 rhumb.exe
+gdal.dll 等其他 DLL
 share/
 └── proj9/
     └── proj.db

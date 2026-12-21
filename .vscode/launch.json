@@ -8,9 +8,9 @@
             "program": "${workspaceFolder}/target/debug/rhumb.exe",
             "args": [],
             "cwd": "${workspaceFolder}",
-            // 调试时 proj.db 的位置（vcpkg 安装目录），不用复制到 target/debug/share/proj9
             "env": {
-                "PROJ_DATA": "${workspaceFolder}\\vcpkg_installed\\x64-windows-static\\share\\proj"
+                "PROJ_DATA": "${workspaceFolder}\\vcpkg_installed\\x64-windows\\share\\proj",
+                "PATH": "${workspaceFolder}\\vcpkg_installed\\x64-windows\\bin;${env:PATH}"
             },
             "preLaunchTask": "dev",
         },

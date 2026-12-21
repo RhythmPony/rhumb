@@ -4,12 +4,12 @@
         "env": {
             "RUST_BACKTRACE": "1",
             "GDAL_VCPKG": "1",
-            "GDAL_VCPKG_TRIPLET": "x64-windows-static",
-            "VCPKG_ROOT": "${workspaceFolder}\\vcpkg_installed\\x64-windows-static",
-            "PKG_CONFIG": "${workspaceFolder}\\vcpkg_installed\\x64-windows-static\\tools\\pkgconf\\pkgconf.exe",
-            "PKG_CONFIG_PATH": "${workspaceFolder}\\vcpkg_installed\\x64-windows-static\\lib\\pkgconfig",
-            // 开发/测试时 proj.db 的位置（vcpkg 安装目录），不用再把它复制到 target/debug/share/proj9
-            "PROJ_DATA": "${workspaceFolder}\\vcpkg_installed\\x64-windows-static\\share\\proj",
+            "GDAL_VCPKG_TRIPLET": "x64-windows",
+            "VCPKG_ROOT": "${workspaceFolder}\\vcpkg_installed\\x64-windows",
+            "PKG_CONFIG": "${workspaceFolder}\\vcpkg_installed\\x64-windows\\tools\\pkgconf\\pkgconf.exe",
+            "PKG_CONFIG_PATH": "${workspaceFolder}\\vcpkg_installed\\x64-windows\\lib\\pkgconfig",
+            "PROJ_DATA": "${workspaceFolder}\\vcpkg_installed\\x64-windows\\share\\proj",
+            "PATH": "${workspaceFolder}\\vcpkg_installed\\x64-windows\\bin;${env:PATH}",
         }
     },
     "tasks": [
@@ -24,7 +24,6 @@
             "problemMatcher": [
                 "$codelldb-rustc"
             ],
-            // 关键：这个任务将作为 dev 调试的 preLaunchTask
             "detail": "Debug build with GDAL environment"
         },
         {
@@ -47,7 +46,6 @@
             "args": [
                 "test",
                 "--no-fail-fast",
-                // 限制并行度，避免同时链接/运行太多个静态链接 GDAL 的程序把 CPU 和内存占满
                 "-j",
                 "2",
                 "--",
