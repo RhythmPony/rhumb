@@ -23,7 +23,7 @@ const OPTIONS: [OptSpec; 9] = [
         required: true,
         label: "输入文件",
         default_text: "",
-        summary: "输入 CSV / XLS / XLSX 文件（相对或绝对路径）",
+        summary: "输入经纬度数据表路径",
         detail: "  输入文件，支持 CSV、XLS、XLSX；XLS/XLSX 只读取第一个工作表，第一行必须是字段标题。\n  CSV 的编码按 UTF-8、GB18030（含 GBK）、Windows-1252 的顺序自动识别，分隔符（逗号 / 分号 / 制表符）自动识别。",
     },
     OptSpec {
@@ -32,8 +32,8 @@ const OPTIONS: [OptSpec; 9] = [
         required: true,
         label: "输出目录",
         default_text: "",
-        summary: "输出普通文件夹或 .gdb 文件地理数据库路径",
-        detail: "  输出位置。普通文件夹 → 输出 Shapefile；以 .gdb 结尾 → 创建或写入 File Geodatabase。\n  文件夹不存在时自动创建。处理报告与错误记录放在该文件夹（GDB 时放在 .gdb 的上一级目录）。",
+        summary: "输出文件夹或 .gdb 文件地理数据库路径",
+        detail: "  输出位置。如果是普通文件夹，则输出 Shapefile；如果以 .gdb 结尾，则创建或写入 File Geodatabase。\n  文件夹不存在时自动创建。处理报告与错误记录放在该文件夹，对于文件地理数据库则放在 .gdb 的上一级目录。",
     },
     OptSpec {
         short: "-n",
@@ -41,8 +41,8 @@ const OPTIONS: [OptSpec; 9] = [
         required: true,
         label: "输出名称",
         default_text: "",
-        summary: "输出矢量文件/图层名称",
-        detail: "  输出的文件名（Shapefile）或图层名（GDB）。\n  不能为空；不能包含 \\ / : * ? \" < > | 等文件名非法字符；不能含 ..，也不能以点或空格结尾。\n  如果带了扩展名（如 Points.shp），只保留基础名 Points；纯数字后缀（Survey_2024.06）不当作扩展名。",
+        summary: "输出矢量文件名称",
+        detail: "  输出的文件名。\n  不能为空；不能包含 \\ / : * ? \" < > | 等文件名非法字符；不能含 ..，也不能以点或空格结尾。",
     },
     OptSpec {
         short: "-ics",
@@ -51,7 +51,7 @@ const OPTIONS: [OptSpec; 9] = [
         label: "输入坐标系",
         default_text: "WGS84",
         summary: "输入坐标系：WGS84、CGCS2000、EPSG代码、WKT文本或 .prj 文件路径；默认 WGS84",
-        detail: "  输入表中经度（X）、纬度（Y）所在的坐标系，可写 WGS84、CGCS2000、EPSG:4490、4490、WKT 文本，或 .prj 文件路径。\n  省略时按 WGS 84（EPSG:4326）解释。输入与输出坐标系不同时自动转换。\n  输入是投影坐标系（X/Y 单位为米）时，经度/纬度字段里填东坐标/北坐标（X=东、Y=北），此时不再检查 ±180° / ±90° 的范围。",
+        detail: "  输入表中经纬度所在的坐标系，可写 WGS84、CGCS2000、EPSG:4490、4490、WKT 文本，或 .prj 文件路径。\n  默认为 WGS 84（EPSG:4326）。输入与输出坐标系不同时自动转换。\n  输入为投影坐标系时，经度/纬度字段里填东坐标/北坐标（X=东、Y=北）。",
     },
     OptSpec {
         short: "-ocs",
@@ -60,7 +60,7 @@ const OPTIONS: [OptSpec; 9] = [
         label: "输出坐标系",
         default_text: "自动选择 WGS 84 / UTM",
         summary: "输出坐标系：EPSG代码、WKT文本或 .prj 文件路径；默认自动选择 WGS 84 / UTM",
-        detail: "  输出坐标系，可写 EPSG:32630、32630、WGS84、CGCS2000、WKT 文本，或 .prj 文件路径。\n  省略时按数据的经度范围与平均纬度自动选择 WGS 84 / UTM 带（能正确处理跨 180° 经线的数据；输入为投影坐标时先换算成经纬度再选带）。\n  WKT 文本含空格和引号，命令行中写起来很麻烦，建议改用 .prj 文件路径或 EPSG 代码。",
+        detail: "  输出坐标系，可写 EPSG:4526、WKT 文本，或 .prj 文件路径。\n  省略时按数据的经度范围与平均纬度自动选择 WGS 84 / UTM 带。",
     },
     OptSpec {
         short: "-seq",
@@ -69,7 +69,7 @@ const OPTIONS: [OptSpec; 9] = [
         label: "排序字段",
         default_text: "保持输入顺序",
         summary: "排序字段；不指定时保持输入表从上至下的顺序",
-        detail: "  排序字段标题（匹配时忽略大小写、空格、下划线、连字符）。稳定排序。\n  排序规则：数字按数值大小，文字忽略大小写按字典序，空值最后；三者的先后顺序为 数字 → 文字 → 空值。\n  省略时保持输入表从上至下的顺序。",
+        detail: "  排序字段标题，稳定排序。\n  排序规则：数字按数值大小，文字忽略大小写按字典序，空值最后。\n  省略时保持输入表从上至下的顺序。",
     },
     OptSpec {
         short: "-lng",
@@ -78,7 +78,7 @@ const OPTIONS: [OptSpec; 9] = [
         label: "经度字段",
         default_text: "自动识别 LNG > 经度 > X",
         summary: "经度（X）字段；默认 LNG > 经度 > X",
-        detail: "  经度（输入为投影坐标时是 X / 东坐标）字段标题。省略时依次查找 LNG、经度、X（忽略大小写、空格、下划线、连字符）。",
+        detail: "  经度字段标题。省略时依次查找 LNG、经度、X。",
     },
     OptSpec {
         short: "-lat",
@@ -87,7 +87,7 @@ const OPTIONS: [OptSpec; 9] = [
         label: "纬度字段",
         default_text: "自动识别 LAT > 纬度 > Y",
         summary: "纬度（Y）字段；默认 LAT > 纬度 > Y",
-        detail: "  纬度（输入为投影坐标时是 Y / 北坐标）字段标题。省略时依次查找 LAT、纬度、Y（忽略大小写、空格、下划线、连字符）。",
+        detail: "  纬度字段标题。省略时依次查找 LAT、纬度、Y。",
     },
     OptSpec {
         short: "-o",
@@ -96,7 +96,7 @@ const OPTIONS: [OptSpec; 9] = [
         label: "覆盖同名输出",
         default_text: "n",
         summary: "同名输出已存在时是否覆盖：y 覆盖，n 不覆盖（默认），改为在名称后加递增序号",
-        detail: "  y：覆盖已存在的同名输出（含处理报告、错误记录）。\n  n（默认）：不覆盖；在输出名称后依次追加 _1、_2 …… 直到不与已有文件/图层重名，例如 Points_1.shp。\n  GDB 中则以图层名判断（同名图层加序号，或在 y 时先删除旧图层再写入）。",
+        detail: "  y：覆盖已存在的同名输出。\n 默认不覆盖；在输出名称后依次追加 _1、_2 …… 直到不与已有文件/图层重名，例如 Points_1.shp。",
     },
 ];
 
@@ -144,14 +144,14 @@ pub fn help_text() -> String {
     }
     s.push_str(&format!("{:<width$}显示帮助；必须是第一个参数。后面可跟若干参数名，只显示这些参数的详细说明\n", "  ?", width = width));
     s.push_str(
-        "\n坐标字段支持的写法（经度、纬度均适用；+、N、E 为正，-、W、S 为负，且最多只能出现其中一个）：\n\
+        "\n支持的经纬度格式：\n\
          \x20 十进制度                          -5.25    5.25W    N5.5    5,25（小数逗号）\n\
          \x20 度分秒 DDD MM' SS.sss\" [W|E]       5 15' 30.5\" W    5°15'30\"W\n\
          \x20 度分秒 [W|E]DDD MM' SS.sss\"        W5 15' 30.5\"\n\
          \x20 度分秒 +/-DDD MM' SS.sss\"          -5 15' 30.5\"\n\
          \x20 度分   DDD MM.mmm' [W|E] / [W|E]DDD MM.mmm' / +/-DDD MM.mmm'      5 15.5' W\n\
          \x20 填充的 DMS +/-DDD.MMSSssssss\"      -5.153050\"    （即 -5°15'30.50\"）\n\
-         \x20 数值末尾可带单位 m（可选，会被忽略）\n\n",
+         \x20 数值末尾可带单位 m\n\n",
     );
     s.push_str(
         "示例：\n\
@@ -164,8 +164,8 @@ pub fn help_text() -> String {
     );
     s.push_str("说明：普通文件夹输出 Shapefile；以 .gdb 结尾的输出路径创建/写入 File Geodatabase。\n");
     s.push_str(
-        "交互模式：不带任何参数运行（如双击 exe）时，可以一行一行地输入参数（-i、-d、-n 必填），后输入的同名参数覆盖先前的；\n\
-         \x20 参数界面会随每次输入刷新，显示当前参数与默认值；直接按回车开始转换；q 退出。\n\
+        "交互模式：不带任何参数运行时，可以逐个输入参数，后输入的同名参数覆盖已有的；\n\
+         \x20 必需参数齐全时按回车开始转换；q 退出。\n\
          \x20 可选参数的值写成 \"\"（两个双引号）表示恢复默认，如  -seq \"\"；路径含空格时用双引号括起。\n",
     );
     s
