@@ -142,7 +142,11 @@ pub fn help_text() -> String {
     for o in OPTIONS.iter().filter(|o| !o.required) {
         s.push_str(&line(o));
     }
-    s.push_str(&format!("{:<width$}显示帮助；必须是第一个参数。后面可跟若干参数名，只显示这些参数的详细说明\n", "  ?", width = width));
+    s.push_str(&format!(
+        "{:<width$}显示帮助；必须是第一个参数。后面可跟若干参数名，只显示这些参数的详细说明\n",
+        "  ?",
+        width = width
+    ));
     s.push_str(
         "\n支持的经纬度格式：\n\
          \x20 十进制度                          -5.25    5.25W    N5.5    5,25（小数逗号）\n\
@@ -162,7 +166,9 @@ pub fn help_text() -> String {
          \x20 rhumb -i points.csv -d ./output -n Points -o y        （同名则覆盖）\n\
          \x20 rhumb ? -seq -o                                       （只看 -seq 与 -o 的详细说明）\n\n",
     );
-    s.push_str("说明：普通文件夹输出 Shapefile；以 .gdb 结尾的输出路径创建/写入 File Geodatabase。\n");
+    s.push_str(
+        "说明：普通文件夹输出 Shapefile；以 .gdb 结尾的输出路径创建/写入 File Geodatabase。\n",
+    );
     s.push_str(
         "交互模式：不带任何参数运行时，可以逐个输入参数，后输入的同名参数覆盖已有的；\n\
          \x20 必需参数齐全时按回车开始转换；q 退出。\n\
@@ -189,14 +195,21 @@ pub fn print_option_help(tokens: &[String]) -> Result<()> {
         let idx = OPTIONS
             .iter()
             .position(|o| !bare(t).is_empty() && bare(t) == bare(o.short))
-            .ok_or_else(|| RhumbError::Arguments(format!("没有名为 {t} 的参数，无法显示它的帮助")))?;
+            .ok_or_else(|| {
+                RhumbError::Arguments(format!("没有名为 {t} 的参数，无法显示它的帮助"))
+            })?;
         if !picked.contains(&idx) {
             picked.push(idx);
         }
     }
     for idx in picked {
         let o = &OPTIONS[idx];
-        println!("{} <{}>{}", o.short, o.value_name, if o.required { "   [必需]" } else { "" });
+        println!(
+            "{} <{}>{}",
+            o.short,
+            o.value_name,
+            if o.required { "   [必需]" } else { "" }
+        );
         println!("{}\n", o.detail);
     }
     Ok(())
@@ -205,7 +218,12 @@ pub fn print_option_help(tokens: &[String]) -> Result<()> {
 // 校验输出名称：不能为空；不能含路径分隔符和 Windows 不允许的文件名字符；不能含 ..；不能以点或空格结尾
 fn validate_output_name(name: &str) -> Result<()> {
     let bad_char = |c: char| c.is_control() || "/\\:*?\"<>|".contains(c);
-    if name.trim().is_empty() || name.contains(bad_char) || name.contains("..") || name.ends_with('.') || name.ends_with(' ') {
+    if name.trim().is_empty()
+        || name.contains(bad_char)
+        || name.contains("..")
+        || name.ends_with('.')
+        || name.ends_with(' ')
+    {
         return Err(RhumbError::Arguments(
             "-n 输出名称不能为空，不能包含路径分隔符或 \\ / : * ? \" < > | 等文件名非法字符，不能含 ..，也不能以点或空格结尾".into(),
         ));
@@ -217,7 +235,9 @@ fn validate_output_name(name: &str) -> Result<()> {
 // 版本号之类的纯数字后缀（Survey_2024.06、v1.2）不会被当成扩展名
 fn strip_extension(name: &str) -> String {
     if let Some((stem, ext)) = name.rsplit_once('.') {
-        let looks_like_ext = (1..=5).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric()) && ext.chars().any(|c| c.is_ascii_alphabetic());
+        let looks_like_ext = (1..=5).contains(&ext.len())
+            && ext.chars().all(|c| c.is_ascii_alphanumeric())
+            && ext.chars().any(|c| c.is_ascii_alphabetic());
         if looks_like_ext && !stem.trim().is_empty() {
             return stem.to_string();
         }
@@ -250,9 +270,16 @@ fn check_interactive(idx: usize, val: &str) -> Result<()> {
             if !p.is_file() {
                 return bad(format!("-i 不是文件：{val}"));
             }
-            let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+            let ext = p
+                .extension()
+                .and_then(|x| x.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
             if !["csv", "xls", "xlsx"].contains(&ext.as_str()) {
-                return bad(format!("-i 只支持 CSV、XLS、XLSX 文件，收到扩展名：{}", if ext.is_empty() { "（无）" } else { &ext }));
+                return bad(format!(
+                    "-i 只支持 CSV、XLS、XLSX 文件，收到扩展名：{}",
+                    if ext.is_empty() { "（无）" } else { &ext }
+                ));
             }
         }
         // 输出目录：路径各级名称合法；已存在的必须是文件夹（.gdb 本身也是文件夹）；不存在的会在转换时自动创建
@@ -261,8 +288,13 @@ fn check_interactive(idx: usize, val: &str) -> Result<()> {
             for c in p.components() {
                 if let std::path::Component::Normal(name) = c {
                     let n = name.to_string_lossy();
-                    if n.contains(|ch: char| ch.is_control() || "<>:\"|?*".contains(ch)) || n.ends_with('.') && n != ".." || n.ends_with(' ') {
-                        return bad(format!("-d 输出目录含有非法字符，或名称以点、空格结尾：{n}"));
+                    if n.contains(|ch: char| ch.is_control() || "<>:\"|?*".contains(ch))
+                        || n.ends_with('.') && n != ".."
+                        || n.ends_with(' ')
+                    {
+                        return bad(format!(
+                            "-d 输出目录含有非法字符，或名称以点、空格结尾：{n}"
+                        ));
                     }
                 }
             }
@@ -287,7 +319,9 @@ fn parse_yes_no(v: &str) -> Result<bool> {
     match v.trim().to_ascii_lowercase().as_str() {
         "y" | "yes" => Ok(true),
         "n" | "no" => Ok(false),
-        _ => Err(RhumbError::Arguments(format!("-o 只接受 y 或 n，收到：{v}"))),
+        _ => Err(RhumbError::Arguments(format!(
+            "-o 只接受 y 或 n，收到：{v}"
+        ))),
     }
 }
 
@@ -299,7 +333,9 @@ pub struct Settings {
 
 impl Settings {
     pub fn new() -> Self {
-        Self { values: vec![None; OPTIONS.len()] }
+        Self {
+            values: vec![None; OPTIONS.len()],
+        }
     }
 
     // 把一串 “参数名 取值” 合并进当前设置；任何一项出错则整体不生效（当前设置保持原样）
@@ -312,9 +348,14 @@ impl Settings {
         while i < tokens.len() {
             let key = &tokens[i];
             if key == "?" {
-                return Err(RhumbError::Arguments("帮助参数 ? 只能作为第一个参数".into()));
+                return Err(RhumbError::Arguments(
+                    "帮助参数 ? 只能作为第一个参数".into(),
+                ));
             }
-            let idx = OPTIONS.iter().position(|o| o.short == key).ok_or_else(|| RhumbError::Arguments(format!("未知参数：{key}")))?;
+            let idx = OPTIONS
+                .iter()
+                .position(|o| o.short == key)
+                .ok_or_else(|| RhumbError::Arguments(format!("未知参数：{key}")))?;
             if i + 1 >= tokens.len() {
                 return Err(RhumbError::Arguments(format!("参数 {key} 缺少取值")));
             }
@@ -336,7 +377,9 @@ impl Settings {
                         let base = strip_extension(val);
                         validate_output_name(&base)?;
                         if base.starts_with('.') {
-                            return Err(RhumbError::Arguments("-n 输出名称不能只有扩展名（如 .shp），也不能以点开头".into()));
+                            return Err(RhumbError::Arguments(
+                                "-n 输出名称不能只有扩展名（如 .shp），也不能以点开头".into(),
+                            ));
                         }
                         base
                     }
@@ -360,7 +403,12 @@ impl Settings {
 
     // 还缺哪些必需参数
     pub fn missing_required(&self) -> Vec<&'static str> {
-        OPTIONS.iter().enumerate().filter(|(i, o)| o.required && self.values[*i].is_none()).map(|(_, o)| o.short).collect()
+        OPTIONS
+            .iter()
+            .enumerate()
+            .filter(|(i, o)| o.required && self.values[*i].is_none())
+            .map(|(_, o)| o.short)
+            .collect()
     }
 
     // 转成转换参数；缺必需参数时报错
@@ -399,9 +447,22 @@ impl Settings {
             };
             // 名称全是中文，每个字占 2 列：按显示宽度补空格，冒号才能上下对齐（format! 的 {:<N} 按字符数补，会错位）
             let pad = " ".repeat(14usize.saturating_sub(o.label.chars().count() * 2));
-            s.push_str(&format!("  {:<5}{}{}{}：{}\n", o.short, if o.required { "*" } else { " " }, o.label, pad, shown));
+            s.push_str(&format!(
+                "  {:<5}{}{}{}：{}\n",
+                o.short,
+                if o.required { "*" } else { " " },
+                o.label,
+                pad,
+                shown
+            ));
         }
         s
+    }
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
