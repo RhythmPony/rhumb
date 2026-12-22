@@ -16,22 +16,8 @@ fn workdir(name: &str) -> PathBuf {
     d
 }
 
-// 让被测程序找得到 proj.db：用户/任务已经设置了 PROJ_DATA 或 PROJ_LIB 就不动；
-// 否则使用 vcpkg 安装目录里的 share/proj（vcpkg install 之后一定存在），这样直接 cargo test 也能通过
-fn proj_env() -> Vec<(&'static str, PathBuf)> {
-    if std::env::var_os("PROJ_DATA").is_some() || std::env::var_os("PROJ_LIB").is_some() {
-        return vec![];
-    }
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("vcpkg_installed").join("x64-windows-static").join("share").join("proj");
-    if dir.join("proj.db").is_file() {
-        vec![("PROJ_DATA", dir)]
-    } else {
-        vec![]
-    }
-}
-
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rhumb")).args(args).envs(proj_env()).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_rhumb")).args(args).output().unwrap()
 }
 
 fn s(p: &Path) -> &str {
@@ -410,7 +396,6 @@ fn run_with_stdin(args: &[&str], input: &str) -> Output {
     use std::io::Write;
     let mut child = Command::new(env!("CARGO_BIN_EXE_rhumb"))
         .args(args)
-        .envs(proj_env())
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

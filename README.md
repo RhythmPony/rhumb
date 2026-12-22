@@ -46,47 +46,35 @@ vcpkg install --triplet x64-windows
 
 等待编译完成（时间较长）。完成后项目根目录下会生成 `vcpkg_installed/x64-windows/`。
 
-### 2. 在 VS Code 中构建、调试、测试
+### 2. 构建、调试、测试
 
-用 VS Code 打开项目，按 `Ctrl+Shift+P` 运行 `Tasks: Run Task`（或按 `Ctrl+Shift+B`），选择：
+在任意终端或 IDE 中直接使用 cargo：
 
-| 任务 | 作用 | 命令 |
-| --- | --- | --- |
-| `dev` | 调试构建 | `cargo build` |
-| `test` | 运行测试 | `cargo test --no-fail-fast` |
-| `release` | 发行构建 | `cargo build --release` |
+| 作用 | 命令 |
+| --- | --- |
+| 调试构建 | `cargo build` |
+| 运行 | `cargo run -- ?` |
+| 测试 | `cargo test --no-fail-fast` |
+| 发行构建 | `cargo build --release` |
 
-这些任务已经在 `.vscode/tasks.json` 里配置好 vcpkg / GDAL 所需的环境变量，所以请通过 VS Code 任务运行。
+VS Code 中也可以运行 `dev`、`release`、`test` 任务，或按 F5 调试。
 
-发行构建的程序位于 `target/release/rhumb.exe`。
+环境变量由 `.cargo/config.toml` 按目标平台设置；`build.rs` 会把 DLL 和 PROJ 数据复制到程序旁边。
 
-### 3. 放置 DLL 和 proj.db
+Linux / macOS 请安装动态库版本：`vcpkg install --triplet x64-linux-dynamic`（或 `arm64-osx-dynamic`），系统中还需要有 `pkg-config`。
 
-程序动态链接 GDAL 等库，运行时需要 DLL。把
+### 3. 发布
 
-```
-vcpkg_installed/x64-windows/bin/*.dll
-```
-
-全部复制到 `rhumb.exe` 同一目录下。
-
-坐标转换还需要 PROJ 数据库。把
-
-```
-vcpkg_installed/x64-windows/share/proj/proj.db
-```
-
-复制到 `rhumb.exe` 旁边的 `share` 目录下，使发布目录成为：
+发布时需要 `target/release/` 中的以下内容（DLL 仅 Windows）：
 
 ```
 rhumb.exe
-gdal.dll 等其他 DLL
+*.dll
 share/
 └── proj9/
-    └── proj.db
 ```
 
-> 注意：程序在 `rhumb.exe` 同级目录的 `share/proj9/proj.db` 查找该文件，找不到时程序会改用环境变量 `PROJ_DATA` / `PROJ_LIB` 指向的目录。
+程序优先使用同级目录的 `share/proj9/proj.db`，找不到时改用环境变量 `PROJ_DATA` / `PROJ_LIB`。
 
 ## 授权许可
 

@@ -7,13 +7,10 @@
             "request": "launch",
             "program": "${workspaceFolder}/target/debug/rhumb.exe",
             "args": [
-                "?",
+                "?"
             ],
             "cwd": "${workspaceFolder}",
-            "env": {
-                "PROJ_DATA": "${workspaceFolder}/vcpkg_installed/x64-windows/share/proj"
-            },
-            "preLaunchTask": "dev",
-        },
+            "preLaunchTask": "dev"
+        }
     ]
 }
