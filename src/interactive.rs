@@ -1,9 +1,12 @@
-// 交互模式：无参数启动（如双击 exe）时进入。窗口里始终只有一块“参数界面”：
-//   每次输入参数后清屏并重绘这块界面（用法 + 当前参数与默认值 + 状态提示 + 输入提示符），不会一段一段往下堆
-//   转换完成后结果显示在参数界面里（“上次转换结果”），界面继续等待输入：改参数再按回车就是下一次转换，输入 q 或关闭窗口才退出
+// 交互模式：双击 exe 或在终端中运行时进入；命令行参数视为输入的第一行
+//   参数界面从上到下：参数表、上一次执行结果、缺少的必需参数与错误信息、操作提示
+//   按回车开始转换，结束后显示结果，再按回车返回参数界面；输入 q 或关闭窗口才退出
 //   帮助会临时占满屏幕，按回车后回到参数界面
-// 不是在真正的终端里运行时（如被管道重定向，测试就是这种情况；VS Code 调试默认的“调试控制台”也不是终端）不清屏、不暂停，只是依次打印
-use rhumb::cli::{self, Settings};
+// 不是在真正的终端里运行时（如管道重定向，测试就是这种情况）不清屏、不暂停，只是依次打印
+use rhumb::{
+    cli::{self, Settings},
+    pipeline::Args,
+};
 use std::io::{self, BufRead, IsTerminal, Write};
 
 // Windows：开启控制台的“虚拟终端处理”，之后控制台（传统窗口和 Windows Terminal 都一样）就能识别 ANSI 清屏序列
@@ -61,99 +64,115 @@ fn read_line() -> Option<String> {
 }
 
 // 在终端里让用户看完屏幕上的内容再返回参数界面
-fn pause(tty: bool) {
-    if tty {
+fn pause() {
+    if io::stdin().is_terminal() {
         print!("\n按回车返回参数界面……");
         let _ = io::stdout().flush();
         let _ = read_line();
     }
 }
 
-// 绘制参数界面：用法与“更多帮助请输入?” + 当前参数表 + 状态提示 + 输入提示符
-fn draw(settings: &Settings, last_result: &str, status: &str, tty: bool) {
+fn draw(settings: &Settings, last: &str, status: &str, tty: bool) {
     if tty {
         clear_screen();
     }
-    println!("{}", cli::usage_line());
-    println!("更多帮助请输入?\n");
     println!("{}", settings.describe());
-    if !last_result.is_empty() {
-        println!("上次转换结果：\n{}\n", last_result.trim_end());
+    if !last.is_empty() {
+        println!("{last}");
+    }
+    let missing = settings.missing_required();
+    if !missing.is_empty() {
+        println!("缺少必需参数：{}", missing.join(" "));
     }
     if !status.is_empty() {
         println!("{status}");
     }
-    let missing = settings.missing_required();
-    if missing.is_empty() {
-        println!("参数已齐全：直接按回车开始转换，或继续输入参数修改（后输入的覆盖先前的）。");
-    } else {
-        println!("还需要输入：{}（继续输入参数，后输入的覆盖先前的）", missing.join(" "));
-    }
-    println!("回车：开始转换    ?：帮助    q：退出");
-    print!("\n> ");
+    println!("\n回车：执行    ?：帮助    q：退出");
+    print!("> ");
     let _ = io::stdout().flush(); // 提示符没有换行，必须手动刷新才会立刻显示
 }
 
 // 交互循环：一行输入 → 合并进当前参数并刷新界面；空行 → 开始转换；? → 帮助；q → 退出
-pub fn run() {
-    // 输出或输入任意一端连着真正的控制台就刷新界面；两端都是管道/重定向（测试、VS Code 调试控制台）时只依次打印
+pub fn run(initial: Vec<String>) {
+    // 输出或输入任意一端连着真正的控制台就刷新界面
     let tty = io::stdout().is_terminal() || io::stdin().is_terminal();
     let mut settings = Settings::new();
-    let mut status = String::new(); // 显示在界面上的一行提示（上一次输入的错误等）
-    let mut last_result = String::new(); // 上一次转换的结果摘要或错误，一直显示到下一次转换覆盖它
+    let (mut last, mut status) = (String::new(), String::new());
+    // 命令行参数作为第一行输入处理
+    let mut pending = Some(initial).filter(|t| !t.is_empty());
     loop {
-        draw(&settings, &last_result, &status, tty);
-        status.clear();
-        let Some(line) = read_line() else { break };
-        // q / quit / exit：退出
-        if ["q", "quit", "exit"].iter().any(|w| line.eq_ignore_ascii_case(w)) {
-            break;
-        }
-        // 空行：参数齐全就开始转换，缺什么就在界面上提示
-        if line.is_empty() {
-            match settings.to_args() {
-                Ok(args) => {
-                    if tty {
-                        clear_screen();
+        let mut tokens = match pending.take() {
+            Some(t) => t,
+            None => {
+                draw(&settings, &last, &status, tty);
+                status.clear();
+                let Some(line) = read_line() else { break };
+                if line.is_empty() {
+                    match settings.to_args() {
+                        Ok(args) => last = execute(&args, tty),
+                        // 缺少必需参数时界面上已有提示，不重复报错
+                        Err(e) if settings.missing_required().is_empty() => {
+                            status = format!("[ERROR] {e}")
+                        }
+                        Err(_) => {}
                     }
-                    println!("正在转换……");
-                    let _ = io::stdout().flush();
-                    // 结果不在这里打印，而是留给下一次绘制参数界面时显示；然后继续等待下一次输入
-                    last_result = match crate::convert_text(&args) {
-                        Ok(text) => text,
-                        Err(e) => format!("[ERROR] {e}"),
-                    };
+                    continue;
                 }
-                Err(e) => status = format!("[ERROR] {e}"),
-            }
-            continue;
-        }
-        let mut tokens = match cli::split_line(&line) {
-            Ok(t) => t,
-            Err(e) => {
-                status = format!("[ERROR] {e}");
-                continue;
+                match cli::split_line(&line) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        status = format!("[ERROR] {e}");
+                        continue;
+                    }
+                }
             }
         };
         // 用户把整条命令粘贴过来（以 rhumb / rhumb.exe 开头）时，忽略程序名
-        if tokens.first().map(|t| t.eq_ignore_ascii_case("rhumb") || t.eq_ignore_ascii_case("rhumb.exe")).unwrap_or(false) {
+        if tokens.first().is_some_and(|t| t.eq_ignore_ascii_case("rhumb") || t.eq_ignore_ascii_case("rhumb.exe")) {
             tokens.remove(0);
         }
-        // 帮助：? 显示完整帮助；? 后跟参数名则只显示这些参数的详细说明；看完按回车回到参数界面
-        if tokens.first().map(String::as_str) == Some("?") {
-            if tty {
-                clear_screen();
+        match tokens.as_slice() {
+            [word] if ["q", "quit", "exit"].iter().any(|w| word.eq_ignore_ascii_case(w)) => break,
+            // ? 显示完整帮助；? 后跟参数名则只显示这些参数的详细说明
+            [first, names @ ..] if first == "?" => {
+                if tty {
+                    clear_screen();
+                }
+                if names.is_empty() {
+                    cli::print_help();
+                } else if let Err(e) = cli::print_option_help(names) {
+                    eprintln!("[ERROR] {e}");
+                }
+                pause();
             }
-            if tokens.len() == 1 {
-                cli::print_help();
-            } else if let Err(e) = cli::print_option_help(&tokens[1..]) {
-                eprintln!("[ERROR] {e}");
+            _ => {
+                if let Err(e) = settings.apply(&tokens, true) {
+                    status = format!("[ERROR] {e}"); // 这一行整体不生效，当前参数保持不变
+                }
             }
-            pause(tty);
-            continue;
-        }
-        if let Err(e) = settings.apply(&tokens, true) {
-            status = format!("[ERROR] {e}"); // 这一行整体不生效，当前参数保持不变
         }
     }
+}
+
+// 执行一次转换并显示结果，返回一行结果摘要
+fn execute(args: &Args, tty: bool) -> String {
+    if tty {
+        clear_screen();
+    }
+    println!("正在转换……");
+    let _ = io::stdout().flush();
+    let outcome = match crate::convert_text(args) {
+        Ok(text) => {
+            println!("{}", text.trim_end());
+            "成功"
+        }
+        Err(e) => {
+            eprintln!("[ERROR] {e}");
+            "失败"
+        }
+    };
+    let summary = format!("上一次执行结果：{outcome}（输出名称 {}）", args.name);
+    println!("\n{summary}");
+    pause();
+    summary
 }

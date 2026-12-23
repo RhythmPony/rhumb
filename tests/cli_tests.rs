@@ -195,11 +195,11 @@ fn a_bad_line_changes_nothing() {
 fn describe_lists_values_and_defaults() {
     let mut s = Settings::new();
     let d = s.describe();
-    assert!(d.contains("（未设置）") && d.contains("WGS84（默认）") && d.contains("自动选择 WGS 84 / UTM（默认）") && d.contains("n（默认）"));
+    assert!(d.contains("未设置") && d.contains("WGS84") && d.contains("自动选择 WGS 84 / UTM") && !d.contains("默认"));
     let csv = temp_csv("describe");
     s.apply(&a(&["-i", &csv, "-ics", "CGCS2000"]), true).unwrap();
     let d = s.describe();
-    assert!(d.contains(&csv) && d.contains("CGCS2000") && !d.contains("WGS84（默认）"));
+    assert!(d.contains(&csv) && d.contains("CGCS2000") && !d.contains("WGS84"));
 }
 
 #[test]

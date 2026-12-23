@@ -67,7 +67,7 @@ const OPTIONS: [OptSpec; 9] = [
         value_name: "sequence_field",
         required: false,
         label: "排序字段",
-        default_text: "保持输入顺序",
+        default_text: "未设置",
         summary: "排序字段；不指定时保持输入表从上至下的顺序",
         detail: "  排序字段标题，稳定排序。\n  排序规则：数字按数值大小，文字忽略大小写按字典序，空值最后。\n  省略时保持输入表从上至下的顺序。",
     },
@@ -170,8 +170,8 @@ pub fn help_text() -> String {
         "说明：普通文件夹输出 Shapefile；以 .gdb 结尾的输出路径创建/写入 File Geodatabase。\n",
     );
     s.push_str(
-        "交互模式：不带任何参数运行时，可以逐个输入参数，后输入的同名参数覆盖已有的；\n\
-         \x20 必需参数齐全时按回车开始转换；q 退出。\n\
+        "交互模式：双击或在终端中运行时进入，命令行参数视为输入的第一行；可以逐个输入参数，后输入的同名参数覆盖已有的；\n\
+         \x20 必需参数齐全时按回车开始转换，结束后按回车返回；q 退出。\n\
          \x20 可选参数的值写成 \"\"（两个双引号）表示恢复默认，如  -seq \"\"；路径含空格时用双引号括起。\n",
     );
     s
@@ -436,25 +436,19 @@ impl Settings {
         })
     }
 
-    // 当前参数一览：已设置的显示取值，未设置的显示默认值（必需参数显示“未设置”）
+    // 当前参数一览，三列：参数（* 为必需）、名称、当前值（已输入值或默认值，没有值显示“未设置”）
     pub fn describe(&self) -> String {
-        let mut s = String::from("当前参数（* 为必需，“默认”表示未设置、使用默认值）：\n");
+        let mut s = String::new();
         for (i, o) in OPTIONS.iter().enumerate() {
-            let shown = match &self.values[i] {
-                Some(v) => v.clone(),
-                None if o.required => "（未设置）".to_string(),
-                None => format!("{}（默认）", o.default_text),
+            let value = match &self.values[i] {
+                Some(v) => v.as_str(),
+                None if o.required => "未设置",
+                None => o.default_text,
             };
-            // 名称全是中文，每个字占 2 列：按显示宽度补空格，冒号才能上下对齐（format! 的 {:<N} 按字符数补，会错位）
+            let key = format!("{}{}", o.short, if o.required { "*" } else { "" });
+            // 名称全是中文，每个字占 2 列：按显示宽度补空格，第三列才能上下对齐
             let pad = " ".repeat(14usize.saturating_sub(o.label.chars().count() * 2));
-            s.push_str(&format!(
-                "  {:<5}{}{}{}：{}\n",
-                o.short,
-                if o.required { "*" } else { " " },
-                o.label,
-                pad,
-                shown
-            ));
+            s.push_str(&format!("  {key:<7}{}{pad}{value}\n", o.label));
         }
         s
     }

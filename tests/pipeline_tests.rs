@@ -442,7 +442,8 @@ fn no_args_shows_the_banner_and_waits_for_input() {
     let o = run_with_stdin(&[], "");
     assert!(o.status.success());
     let out = stdout(&o);
-    assert!(out.starts_with("用法：rhumb -i input_path -d output_directory -n output_name [-ics <input_coordinate_system>] [-ocs <output_coordinate_system>] [-seq <sequence_field>] [-lng <longitude_field>] [-lat <latitude_field>] [-o <y|n>]\n更多帮助请输入?\n"), "{out}");
+    assert!(out.starts_with("  -i*"), "{out}");
+    assert!(out.contains("缺少必需参数：-i -d -n") && out.contains("回车：执行"), "{out}");
     assert!(!out.contains("按回车键退出"));
 }
 
@@ -460,9 +461,8 @@ fn interactive_mode_accumulates_parameters_overrides_and_runs() {
     let so = stdout(&o);
     assert!(o.status.success(), "{so}{}", stderr(&o));
     // 每次输入后显示当前参数和默认值；后输入的覆盖先前的
-    assert!(so.contains("还需要输入：-d -n"), "{so}");
-    assert!(so.contains("WGS84（默认）") && so.contains("自动选择 WGS 84 / UTM（默认）"), "{so}");
-    assert!(so.contains("参数已齐全"), "{so}");
+    assert!(so.contains("缺少必需参数：-d -n"), "{so}");
+    assert!(so.contains("WGS84") && so.contains("自动选择 WGS 84 / UTM"), "{so}");
     // 无效输入只报错，不影响已有参数
     assert!(so.contains("-o 只接受 y 或 n"), "{so}");
     // 帮助：完整帮助与单项帮助
@@ -473,7 +473,7 @@ fn interactive_mode_accumulates_parameters_overrides_and_runs() {
     assert!(out.join("Right.shp").exists() && !out.join("Wrong.shp").exists());
     // 转换完成后不退出，继续等待：再按一次回车就是下一次转换（不覆盖，自动改名为 Right_1）
     assert!(out.join("Right_1.shp").exists(), "第二次转换应当生成 Right_1.shp");
-    assert!(so.contains("上次转换结果：") && so.contains("已存在同名输出，本次改用名称：Right_1"), "{so}");
+    assert!(so.contains("上一次执行结果：成功") && so.contains("已存在同名输出，本次改用名称：Right_1"), "{so}");
 }
 
 #[test]
@@ -483,7 +483,7 @@ fn interactive_run_reports_missing_parameters_and_keeps_going() {
     let o = run_with_stdin(&[], &format!("\n-i /no/such.csv\n-i \"{}\"\n\nq\n", s(&input)));
     assert!(o.status.success());
     let e = stdout(&o); // 错误显示在参数界面的状态行里
-    assert!(e.contains("缺少必需参数 -i") && e.contains("输入文件不存在") && e.contains("缺少必需参数 -d"), "{e}");
+    assert!(e.contains("缺少必需参数：-i -d -n") && e.contains("输入文件不存在") && e.contains("缺少必需参数：-d -n"), "{e}");
 }
 
 #[test]

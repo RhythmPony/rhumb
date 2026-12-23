@@ -6,7 +6,7 @@ use rhumb::{
     error::Result,
     pipeline::{self, Args, RunOutcome},
 };
-use std::process;
+use std::{io::IsTerminal, process};
 
 // 把处理结果摘要整理成文本（命令行模式直接打印，交互模式显示在参数界面里）
 fn summary_text(out: &RunOutcome) -> String {
@@ -43,7 +43,14 @@ pub fn execute(args: &Args) -> Result<()> {
 // 主流程：成功返回 Ok(())，失败返回错误，由 main 统一打印
 fn run() -> Result<()> {
     // env::args() 的第 0 项是程序自身路径，skip(1) 把它跳过，只保留用户参数
-    match parse_args(std::env::args().skip(1).collect())? {
+    let tokens: Vec<String> = std::env::args().skip(1).collect();
+    // 在终端里（双击或 cmd 调用）一律进入交互界面，命令行参数等同于输入的第一行；
+    // 带参数且标准输入不是终端（脚本、计划任务、管道）时直接执行，以退出码返回结果
+    if tokens.is_empty() || std::io::stdin().is_terminal() {
+        interactive::run(tokens);
+        return Ok(());
+    }
+    match parse_args(tokens)? {
         Command::Run(args) => execute(&args),
         Command::Help(tokens) => {
             // 没有跟参数名 → 完整帮助；跟了参数名 → 只显示这些参数的详细说明
@@ -55,7 +62,7 @@ fn run() -> Result<()> {
             }
         }
         Command::Interactive => {
-            interactive::run();
+            interactive::run(Vec::new());
             Ok(())
         }
     }
