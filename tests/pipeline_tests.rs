@@ -17,7 +17,10 @@ fn workdir(name: &str) -> PathBuf {
 }
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rhumb")).args(args).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_rhumb"))
+        .args(args)
+        .output()
+        .unwrap()
 }
 
 fn s(p: &Path) -> &str {
@@ -47,9 +50,16 @@ fn read_layer(ds: &Dataset, layer_name: Option<&str>) -> (Fields, Rows) {
         Some(n) => ds.layer_by_name(n).unwrap(),
         None => ds.layer(0).unwrap(),
     };
-    let fields: Fields = layer.defn().fields().map(|f| (f.name(), f.field_type())).collect();
+    let fields: Fields = layer
+        .defn()
+        .fields()
+        .map(|f| (f.name(), f.field_type()))
+        .collect();
     let n = fields.len();
-    let rows = layer.features().map(|f| (0..n).map(|i| f.field_as_string(i).unwrap()).collect()).collect();
+    let rows = layer
+        .features()
+        .map(|f| (0..n).map(|i| f.field_as_string(i).unwrap()).collect())
+        .collect();
     (fields, rows)
 }
 
@@ -78,12 +88,19 @@ fn chinese_csv_to_shapefile_keeps_chinese_names_values_and_long_text() {
     let ds = Dataset::open(out.join("P.shp")).unwrap();
     let (fields, rows) = read_layer(&ds, None);
     // 中文字段名被保留（不再变成 "__"、"___1"）
-    assert_eq!(names(&fields), ["ID", "LNG", "LAT", "名称", "备注", "SRC_ROW", "LNG_DD", "LAT_DD"]);
+    assert_eq!(
+        names(&fields),
+        ["ID", "LNG", "LAT", "名称", "备注", "SRC_ROW", "LNG_DD", "LAT_DD"]
+    );
     // 成功 3 行（1、2、5）；"abc"、全角数字 ５.５ 两行失败
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[0][3].as_deref(), Some("测试点一"));
     assert_eq!(rows[1][3].as_deref(), Some("控制点二"));
-    assert_eq!(rows[2][3].as_deref(), Some(long.as_str()), "长文本不应被截断");
+    assert_eq!(
+        rows[2][3].as_deref(),
+        Some(long.as_str()),
+        "长文本不应被截断"
+    );
     // 空单元格是 NULL，而不是空字符串
     assert_eq!(rows[0][4], None);
     assert_eq!(rows[1][4].as_deref(), Some("有备注"));
@@ -104,17 +121,28 @@ fn error_csv_has_bom_real_row_numbers_and_report_has_version_and_time() {
 
     // 错误 CSV：以 UTF-8 BOM 开头，表头列名固定，"abc" 在源文件第 5 行，全角数字在第 6 行
     let bytes = std::fs::read(out.join("P_errors.csv")).unwrap();
-    assert_eq!(&bytes[..3], b"\xEF\xBB\xBF", "必须有 BOM，Excel 才不会把中文显示成乱码");
+    assert_eq!(
+        &bytes[..3],
+        b"\xEF\xBB\xBF",
+        "必须有 BOM，Excel 才不会把中文显示成乱码"
+    );
     let text = String::from_utf8(bytes[3..].to_vec()).unwrap();
     let mut lines = text.lines();
-    assert_eq!(lines.next().unwrap(), "source_row,longitude_raw,latitude_raw,error");
+    assert_eq!(
+        lines.next().unwrap(),
+        "source_row,longitude_raw,latitude_raw,error"
+    );
     let l1 = lines.next().unwrap();
-    assert!(l1.starts_with("5,abc,5.5,") && l1.contains("无法识别坐标格式"), "{l1}");
+    assert!(
+        l1.starts_with("5,abc,5.5,") && l1.contains("无法识别坐标格式"),
+        "{l1}"
+    );
     let l2 = lines.next().unwrap();
     assert!(l2.starts_with("6,５.５,5.6,"), "{l2}");
 
     // JSON 报告
-    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(out.join("P_report.json")).unwrap()).unwrap();
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(out.join("P_report.json")).unwrap()).unwrap();
     assert_eq!(json["input_records"], 4);
     assert_eq!(json["success_records"], 2);
     assert_eq!(json["failed_records"], 2);
@@ -128,7 +156,16 @@ fn chinese_csv_to_gdb_keeps_chinese_field_and_layer_names() {
     let d = workdir("gdb");
     let input = write_csv(&d, "in.csv", CSV);
     let gdb = d.join("data.gdb");
-    let o = run(&["-i", s(&input), "-d", s(&gdb), "-n", "控制点", "-ocs", "EPSG:32630"]);
+    let o = run(&[
+        "-i",
+        s(&input),
+        "-d",
+        s(&gdb),
+        "-n",
+        "控制点",
+        "-ocs",
+        "EPSG:32630",
+    ]);
     assert!(o.status.success(), "{}", stderr(&o));
 
     let ds = Dataset::open(&gdb).unwrap();
@@ -147,7 +184,14 @@ fn new_gdb_creates_missing_parent_directories() {
     let gdb = d.join("a").join("b").join("data.gdb"); // a/b 都还不存在
     let o = run(&["-i", s(&input), "-d", s(&gdb), "-n", "L"]);
     assert!(o.status.success(), "{}", stderr(&o));
-    assert_eq!(Dataset::open(&gdb).unwrap().layer_by_name("L").unwrap().feature_count(), 1);
+    assert_eq!(
+        Dataset::open(&gdb)
+            .unwrap()
+            .layer_by_name("L")
+            .unwrap()
+            .feature_count(),
+        1
+    );
 }
 
 // ---------------------------------------------------------------- 覆盖 / 序号（-o）
@@ -157,7 +201,9 @@ fn default_is_not_overwrite_and_adds_increasing_numbers_for_shapefile() {
     let d = workdir("ov_shp");
     let input = write_csv(&d, "in.csv", "LNG,LAT,N\n1,2,first\n");
     let out = d.join("out");
-    assert!(run(&["-i", s(&input), "-d", s(&out), "-n", "P"]).status.success());
+    assert!(run(&["-i", s(&input), "-d", s(&out), "-n", "P"])
+        .status
+        .success());
     let first = std::fs::read(out.join("P.dbf")).unwrap();
 
     // 第二次、第三次：不覆盖，依次变成 P_1、P_2；原文件原封不动
@@ -165,11 +211,25 @@ fn default_is_not_overwrite_and_adds_increasing_numbers_for_shapefile() {
     let o = run(&["-i", s(&input2), "-d", s(&out), "-n", "P"]);
     assert!(o.status.success(), "{}", stderr(&o));
     assert!(stdout(&o).contains("本次改用名称：P_1"), "{}", stdout(&o));
-    assert!(run(&["-i", s(&input2), "-d", s(&out), "-n", "P", "-o", "n"]).status.success());
-    for f in ["P_1.shp", "P_1.dbf", "P_1_report.json", "P_2.shp", "P_2_report.json"] {
+    assert!(
+        run(&["-i", s(&input2), "-d", s(&out), "-n", "P", "-o", "n"])
+            .status
+            .success()
+    );
+    for f in [
+        "P_1.shp",
+        "P_1.dbf",
+        "P_1_report.json",
+        "P_2.shp",
+        "P_2_report.json",
+    ] {
         assert!(out.join(f).exists(), "{f}");
     }
-    assert_eq!(std::fs::read(out.join("P.dbf")).unwrap(), first, "原有文件必须保持不变");
+    assert_eq!(
+        std::fs::read(out.join("P.dbf")).unwrap(),
+        first,
+        "原有文件必须保持不变"
+    );
     let (_, rows) = read_layer(&Dataset::open(out.join("P_1.shp")).unwrap(), None);
     assert_eq!(rows[0][2].as_deref(), Some("second"));
 }
@@ -179,17 +239,26 @@ fn override_y_replaces_the_existing_output() {
     let d = workdir("ov_y");
     let out = d.join("out");
     let first = write_csv(&d, "a.csv", "LNG,LAT,N\n1,2,a\n3,4,b\n");
-    assert!(run(&["-i", s(&first), "-d", s(&out), "-n", "P"]).status.success());
+    assert!(run(&["-i", s(&first), "-d", s(&out), "-n", "P"])
+        .status
+        .success());
     let second = write_csv(&d, "b.csv", "LNG,LAT,N\n5,6,only\n");
     let o = run(&["-i", s(&second), "-d", s(&out), "-n", "P", "-o", "y"]);
     assert!(o.status.success(), "{}", stderr(&o));
     assert!(!stdout(&o).contains("改用名称"));
-    assert!(!out.join("P_1.shp").exists(), "覆盖模式不应产生带序号的文件");
+    assert!(
+        !out.join("P_1.shp").exists(),
+        "覆盖模式不应产生带序号的文件"
+    );
     let (_, rows) = read_layer(&Dataset::open(out.join("P.shp")).unwrap(), None);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0][2].as_deref(), Some("only"));
     // 长参数写法同样有效
-    assert!(run(&["-i", s(&second), "-d", s(&out), "-n", "P", "-o", "y"]).status.success());
+    assert!(
+        run(&["-i", s(&second), "-d", s(&out), "-n", "P", "-o", "y"])
+            .status
+            .success()
+    );
 }
 
 #[test]
@@ -200,18 +269,24 @@ fn leftover_sidecar_or_report_file_counts_as_an_existing_output() {
     let out = d.join("out");
     std::fs::create_dir_all(&out).unwrap();
     std::fs::write(out.join("P.dbf"), b"x").unwrap();
-    assert!(run(&["-i", s(&input), "-d", s(&out), "-n", "P"]).status.success());
+    assert!(run(&["-i", s(&input), "-d", s(&out), "-n", "P"])
+        .status
+        .success());
     assert_eq!(std::fs::read(out.join("P.dbf")).unwrap(), b"x");
     assert!(out.join("P_1.shp").exists());
     // 只残留一个处理报告：同样视为占用
     let out2 = d.join("out2");
     std::fs::create_dir_all(&out2).unwrap();
     std::fs::write(out2.join("P_report.json"), b"{}").unwrap();
-    assert!(run(&["-i", s(&input), "-d", s(&out2), "-n", "P"]).status.success());
+    assert!(run(&["-i", s(&input), "-d", s(&out2), "-n", "P"])
+        .status
+        .success());
     assert_eq!(std::fs::read(out2.join("P_report.json")).unwrap(), b"{}");
     assert!(out2.join("P_1.shp").exists() && out2.join("P_1_report.json").exists());
     // -o y：把残留的 .dbf 一并清掉并重写
-    assert!(run(&["-i", s(&input), "-d", s(&out), "-n", "P", "-o", "y"]).status.success());
+    assert!(run(&["-i", s(&input), "-d", s(&out), "-n", "P", "-o", "y"])
+        .status
+        .success());
     assert_ne!(std::fs::read(out.join("P.dbf")).unwrap(), b"x");
 }
 
@@ -220,12 +295,20 @@ fn override_y_removes_a_stale_error_file_when_the_new_run_has_no_errors() {
     let d = workdir("ov_stale");
     let out = d.join("out");
     let bad = write_csv(&d, "bad.csv", "LNG,LAT\n1,2\nabc,3\n");
-    assert!(run(&["-i", s(&bad), "-d", s(&out), "-n", "P"]).status.success());
+    assert!(run(&["-i", s(&bad), "-d", s(&out), "-n", "P"])
+        .status
+        .success());
     assert!(out.join("P_errors.csv").exists());
     let good = write_csv(&d, "good.csv", "LNG,LAT\n1,2\n");
-    assert!(run(&["-i", s(&good), "-d", s(&out), "-n", "P", "-o", "y"]).status.success());
-    assert!(!out.join("P_errors.csv").exists(), "上次遗留的错误记录应被清掉");
-    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(out.join("P_report.json")).unwrap()).unwrap();
+    assert!(run(&["-i", s(&good), "-d", s(&out), "-n", "P", "-o", "y"])
+        .status
+        .success());
+    assert!(
+        !out.join("P_errors.csv").exists(),
+        "上次遗留的错误记录应被清掉"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(out.join("P_report.json")).unwrap()).unwrap();
     assert!(json["error_report"].is_null());
 }
 
@@ -235,14 +318,20 @@ fn gdb_default_adds_a_number_and_override_y_replaces_the_layer() {
     let gdb = d.join("data.gdb");
     let two = write_csv(&d, "two.csv", "LNG,LAT\n1,2\n3,4\n");
     let one = write_csv(&d, "one.csv", "LNG,LAT\n5,6\n");
-    assert!(run(&["-i", s(&two), "-d", s(&gdb), "-n", "L"]).status.success());
+    assert!(run(&["-i", s(&two), "-d", s(&gdb), "-n", "L"])
+        .status
+        .success());
     // 默认：同名图层 → 新建 L_1
     let o = run(&["-i", s(&one), "-d", s(&gdb), "-n", "L"]);
     assert!(o.status.success(), "{}", stderr(&o));
     assert!(stdout(&o).contains("本次改用名称：L_1"));
     {
         let ds = Dataset::open(&gdb).unwrap();
-        assert_eq!(ds.layer_by_name("L").unwrap().feature_count(), 2, "原图层不变");
+        assert_eq!(
+            ds.layer_by_name("L").unwrap().feature_count(),
+            2,
+            "原图层不变"
+        );
         assert_eq!(ds.layer_by_name("L_1").unwrap().feature_count(), 1);
     }
     assert!(d.join("data_L_1_report.json").exists());
@@ -250,7 +339,11 @@ fn gdb_default_adds_a_number_and_override_y_replaces_the_layer() {
     let o = run(&["-i", s(&one), "-d", s(&gdb), "-n", "L", "-o", "y"]);
     assert!(o.status.success(), "{}", stderr(&o));
     let ds = Dataset::open(&gdb).unwrap();
-    assert_eq!(ds.layer_by_name("L").unwrap().feature_count(), 1, "L 已被新数据替换");
+    assert_eq!(
+        ds.layer_by_name("L").unwrap().feature_count(),
+        1,
+        "L 已被新数据替换"
+    );
     assert!(ds.layer_by_name("L_2").is_err());
 }
 
@@ -275,8 +368,16 @@ fn field_types_are_inferred_from_the_values() {
     assert_eq!(kind("整数"), OGRFieldType::OFTInteger, "空单元格不影响类型");
     assert_eq!(kind("小数"), OGRFieldType::OFTReal, "整数与小数混合 → 小数");
     assert_eq!(kind("混合数"), OGRFieldType::OFTReal);
-    assert_eq!(kind("编码"), OGRFieldType::OFTString, "带前导零的当文本，保留 001");
-    assert_eq!(kind("手机"), OGRFieldType::OFTString, "超出 32 位整数的当文本");
+    assert_eq!(
+        kind("编码"),
+        OGRFieldType::OFTString,
+        "带前导零的当文本，保留 001"
+    );
+    assert_eq!(
+        kind("手机"),
+        OGRFieldType::OFTString,
+        "超出 32 位整数的当文本"
+    );
     assert_eq!(kind("文字"), OGRFieldType::OFTString);
     assert_eq!(kind("空列"), OGRFieldType::OFTString, "整列为空按文本");
     assert_eq!(kind("负数"), OGRFieldType::OFTReal);
@@ -285,10 +386,21 @@ fn field_types_are_inferred_from_the_values() {
     let mut layer = ds.layer(0).unwrap();
     let idx = |n: &str| fields.iter().position(|f| f.0 == n).unwrap();
     let feats: Vec<_> = layer.features().collect();
-    assert!(matches!(feats[0].field(idx("整数")).unwrap(), Some(FieldValue::IntegerValue(10))));
-    assert!(matches!(feats[1].field(idx("整数")).unwrap(), Some(FieldValue::IntegerValue(-20))));
-    assert!(feats[2].field(idx("整数")).unwrap().is_none(), "空单元格是 NULL");
-    assert!(matches!(feats[2].field(idx("小数")).unwrap(), Some(FieldValue::RealValue(x)) if (x - 3.25).abs() < 1e-12));
+    assert!(matches!(
+        feats[0].field(idx("整数")).unwrap(),
+        Some(FieldValue::IntegerValue(10))
+    ));
+    assert!(matches!(
+        feats[1].field(idx("整数")).unwrap(),
+        Some(FieldValue::IntegerValue(-20))
+    ));
+    assert!(
+        feats[2].field(idx("整数")).unwrap().is_none(),
+        "空单元格是 NULL"
+    );
+    assert!(
+        matches!(feats[2].field(idx("小数")).unwrap(), Some(FieldValue::RealValue(x)) if (x - 3.25).abs() < 1e-12)
+    );
     assert_eq!(rows[0][idx("编码")].as_deref(), Some("001"));
     assert_eq!(rows[2][idx("编码")].as_deref(), Some("010"));
     assert_eq!(rows[1][idx("手机")].as_deref(), Some("13900139000"));
@@ -298,23 +410,43 @@ fn field_types_are_inferred_from_the_values() {
 #[test]
 fn large_32bit_integers_survive_in_shapefile() {
     let d = workdir("bigint");
-    let input = write_csv(&d, "in.csv", "LNG,LAT,大整数\n1,2,2147483647\n1,2,-2147483648\n1,2,5\n");
+    let input = write_csv(
+        &d,
+        "in.csv",
+        "LNG,LAT,大整数\n1,2,2147483647\n1,2,-2147483648\n1,2,5\n",
+    );
     let out = d.join("out");
-    assert!(run(&["-i", s(&input), "-d", s(&out), "-n", "B"]).status.success());
+    assert!(run(&["-i", s(&input), "-d", s(&out), "-n", "B"])
+        .status
+        .success());
     let (fields, rows) = read_layer(&Dataset::open(out.join("B.shp")).unwrap(), None);
     let k = fields.iter().find(|f| f.0 == "大整数").unwrap().1;
     // 位数多（10 位以上）时 GDAL 会把 DBF 的数值字段读成 64 位整数，两者都是整数类型
-    assert!(k == OGRFieldType::OFTInteger || k == OGRFieldType::OFTInteger64, "类型 {k}");
+    assert!(
+        k == OGRFieldType::OFTInteger || k == OGRFieldType::OFTInteger64,
+        "类型 {k}"
+    );
     let i = fields.iter().position(|f| f.0 == "大整数").unwrap();
-    assert_eq!(rows.iter().map(|r| r[i].clone().unwrap()).collect::<Vec<_>>(), ["2147483647", "-2147483648", "5"]);
+    assert_eq!(
+        rows.iter()
+            .map(|r| r[i].clone().unwrap())
+            .collect::<Vec<_>>(),
+        ["2147483647", "-2147483648", "5"]
+    );
 }
 
 #[test]
 fn field_types_are_inferred_for_gdb_too() {
     let d = workdir("types_gdb");
-    let input = write_csv(&d, "in.csv", "LNG,LAT,数量,比例,备注\n1,2,3,0.5,a\n1,2,4,1,b\n");
+    let input = write_csv(
+        &d,
+        "in.csv",
+        "LNG,LAT,数量,比例,备注\n1,2,3,0.5,a\n1,2,4,1,b\n",
+    );
     let gdb = d.join("t.gdb");
-    assert!(run(&["-i", s(&input), "-d", s(&gdb), "-n", "T"]).status.success());
+    assert!(run(&["-i", s(&input), "-d", s(&gdb), "-n", "T"])
+        .status
+        .success());
     let ds = Dataset::open(&gdb).unwrap();
     let (fields, _) = read_layer(&ds, Some("T"));
     let kind = |n: &str| fields.iter().find(|f| f.0 == n).unwrap().1;
@@ -330,17 +462,39 @@ fn field_names_keep_chinese_and_replace_the_rest_with_underscores() {
     let csv = "LNG,LAT,a b,x.y,1abc,名称-备注信息,Dup,dup,src_row,\n1,2,1,2,3,4,5,6,7,8\n";
     let input = write_csv(&d, "in.csv", csv);
     let out = d.join("out");
-    assert!(run(&["-i", s(&input), "-d", s(&out), "-n", "N"]).status.success());
+    assert!(run(&["-i", s(&input), "-d", s(&out), "-n", "N"])
+        .status
+        .success());
     let (fields, _) = read_layer(&Dataset::open(out.join("N.shp")).unwrap(), None);
     assert_eq!(
         names(&fields),
-        ["LNG", "LAT", "a_b", "x_y", "F_1abc", "名称_备", "Dup", "dup_1", "src_row_1", "FIELD_10", "SRC_ROW", "LNG_DD", "LAT_DD"]
+        [
+            "LNG",
+            "LAT",
+            "a_b",
+            "x_y",
+            "F_1abc",
+            "名称_备",
+            "Dup",
+            "dup_1",
+            "src_row_1",
+            "FIELD_10",
+            "SRC_ROW",
+            "LNG_DD",
+            "LAT_DD"
+        ]
     );
     // GDB 字段名可以更长，且不按字节计
     let gdb = d.join("n.gdb");
-    assert!(run(&["-i", s(&input), "-d", s(&gdb), "-n", "N"]).status.success());
+    assert!(run(&["-i", s(&input), "-d", s(&gdb), "-n", "N"])
+        .status
+        .success());
     let (fields, _) = read_layer(&Dataset::open(&gdb).unwrap(), Some("N"));
-    assert!(names(&fields).contains(&"名称_备注信息"), "{:?}", names(&fields));
+    assert!(
+        names(&fields).contains(&"名称_备注信息"),
+        "{:?}",
+        names(&fields)
+    );
 }
 
 // ---------------------------------------------------------------- 其他流程
@@ -354,7 +508,10 @@ fn all_rows_invalid_writes_reports_and_fails() {
     assert_eq!(o.status.code(), Some(2));
     assert!(!out.join("P.shp").exists());
     let errors = std::fs::read_to_string(out.join("P_errors.csv")).unwrap();
-    assert!(errors.contains("经度超出范围") && errors.contains("纬度超出范围"), "{errors}");
+    assert!(
+        errors.contains("经度超出范围") && errors.contains("纬度超出范围"),
+        "{errors}"
+    );
     assert!(out.join("P_report.json").exists());
 }
 
@@ -367,7 +524,16 @@ fn coordinate_notations_work_end_to_end() {
 \"5,25\",\"-5°15'30\"\"\"\n";
     let input = write_csv(&d, "in.csv", csv);
     let out = d.join("out");
-    let o = run(&["-i", s(&input), "-d", s(&out), "-n", "N", "-ocs", "EPSG:4326"]);
+    let o = run(&[
+        "-i",
+        s(&input),
+        "-d",
+        s(&out),
+        "-n",
+        "N",
+        "-ocs",
+        "EPSG:4326",
+    ]);
     assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
     let (fields, rows) = read_layer(&Dataset::open(out.join("N.shp")).unwrap(), None);
     let i = fields.iter().position(|f| f.0 == "LNG_DD").unwrap();
@@ -401,7 +567,12 @@ fn run_with_stdin(args: &[&str], input: &str) -> Output {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap(); // 写完即关闭 stdin（相当于输入结束）
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap(); // 写完即关闭 stdin（相当于输入结束）
     child.wait_with_output().unwrap()
 }
 
@@ -411,15 +582,28 @@ fn help_variants() {
     let o = run(&["?"]);
     let out = stdout(&o);
     assert!(o.status.success());
-    assert!(out.contains("用法：rhumb") && out.contains("-ics") && out.contains("-ocs") && out.contains("填充的 DMS"));
-    assert!(!out.contains("--") && !out.contains("-h,"), "帮助里不应再有长参数或 -h");
+    assert!(
+        out.contains("用法：rhumb")
+            && out.contains("-ics")
+            && out.contains("-ocs")
+            && out.contains("填充的 DMS")
+    );
+    assert!(
+        !out.contains("--") && !out.contains("-h,"),
+        "帮助里不应再有长参数或 -h"
+    );
     assert!(!out.contains("\\n"), "不应出现字面量 \\n");
     assert!(!out.contains("按回车键退出"));
     // ? 后跟参数名：只显示这些参数的详细说明
     let o = run(&["?", "-seq", "-o", "-ics"]);
     assert!(o.status.success());
     let out = stdout(&o);
-    assert!(out.contains("-seq <sequence_field>") && out.contains("-o <y|n>") && out.contains("-ics <input_coordinate_system>") && out.contains("空值最后"));
+    assert!(
+        out.contains("-seq <sequence_field>")
+            && out.contains("-o <y|n>")
+            && out.contains("-ics <input_coordinate_system>")
+            && out.contains("空值最后")
+    );
     assert!(!out.contains("用法："), "只应显示被点名的参数");
     // 未知的参数名
     let o = run(&["?", "-zzz"]);
@@ -442,8 +626,12 @@ fn no_args_shows_the_banner_and_waits_for_input() {
     let o = run_with_stdin(&[], "");
     assert!(o.status.success());
     let out = stdout(&o);
-    assert!(out.starts_with("  -i*"), "{out}");
-    assert!(out.contains("缺少必需参数：-i -d -n") && out.contains("回车：执行"), "{out}");
+    assert!(out.starts_with("用法：rhumb -i input_path"), "{out}");
+    assert!(out.contains("  -i*"), "{out}");
+    assert!(
+        out.contains("缺少必需参数：-i -d -n") && out.contains("回车：执行"),
+        "{out}"
+    );
     assert!(!out.contains("按回车键退出"));
 }
 
@@ -462,28 +650,51 @@ fn interactive_mode_accumulates_parameters_overrides_and_runs() {
     assert!(o.status.success(), "{so}{}", stderr(&o));
     // 每次输入后显示当前参数和默认值；后输入的覆盖先前的
     assert!(so.contains("缺少必需参数：-d -n"), "{so}");
-    assert!(so.contains("WGS84") && so.contains("自动选择 WGS 84 / UTM"), "{so}");
+    assert!(
+        so.contains("WGS84") && so.contains("自动选择 WGS 84 / UTM"),
+        "{so}"
+    );
     // 无效输入只报错，不影响已有参数
     assert!(so.contains("-o 只接受 y 或 n"), "{so}");
     // 帮助：完整帮助与单项帮助
-    assert!(so.contains("必需参数：") && so.contains("可选参数："), "{so}");
+    assert!(
+        so.contains("必需参数：") && so.contains("可选参数："),
+        "{so}"
+    );
     assert!(so.contains("输入表中经纬度所在的坐标系"), "{so}");
     // 空行开始转换：用的是最后一次输入的名称和输出坐标系
-    assert!(so.contains("Rhumb 处理完成") && so.contains("输出坐标系：EPSG:32630"), "{so}");
+    assert!(
+        so.contains("Rhumb 处理完成") && so.contains("输出坐标系：EPSG:32630"),
+        "{so}"
+    );
     assert!(out.join("Right.shp").exists() && !out.join("Wrong.shp").exists());
     // 转换完成后不退出，继续等待：再按一次回车就是下一次转换（不覆盖，自动改名为 Right_1）
-    assert!(out.join("Right_1.shp").exists(), "第二次转换应当生成 Right_1.shp");
-    assert!(so.contains("上一次执行结果：成功") && so.contains("已存在同名输出，本次改用名称：Right_1"), "{so}");
+    assert!(
+        out.join("Right_1.shp").exists(),
+        "第二次转换应当生成 Right_1.shp"
+    );
+    assert!(
+        so.contains("上一次执行结果：成功") && so.contains("已存在同名输出，本次改用名称：Right_1"),
+        "{so}"
+    );
 }
 
 #[test]
 fn interactive_run_reports_missing_parameters_and_keeps_going() {
     let d = workdir("interactive_missing");
     let input = write_csv(&d, "in.csv", "LNG,LAT\n1,2\n");
-    let o = run_with_stdin(&[], &format!("\n-i /no/such.csv\n-i \"{}\"\n\nq\n", s(&input)));
+    let o = run_with_stdin(
+        &[],
+        &format!("\n-i /no/such.csv\n-i \"{}\"\n\nq\n", s(&input)),
+    );
     assert!(o.status.success());
     let e = stdout(&o); // 错误显示在参数界面的状态行里
-    assert!(e.contains("缺少必需参数：-i -d -n") && e.contains("输入文件不存在") && e.contains("缺少必需参数：-d -n"), "{e}");
+    assert!(
+        e.contains("缺少必需参数：-i -d -n")
+            && e.contains("输入文件不存在")
+            && e.contains("缺少必需参数：-d -n"),
+        "{e}"
+    );
 }
 
 #[test]
@@ -493,7 +704,11 @@ fn missing_proj_db_is_an_error_but_help_still_works() {
     let out = d.join("out");
     // 把 exe 复制到临时目录再运行：这样 exe 旁边一定没有 proj9\share，
     // 测试结果就不会受 target\debug 里是否放过 proj9 的影响（程序也会在 exe 旁边查找 proj.db）
-    let bin_copy = d.join(if cfg!(windows) { "rhumb_copy.exe" } else { "rhumb_copy" });
+    let bin_copy = d.join(if cfg!(windows) {
+        "rhumb_copy.exe"
+    } else {
+        "rhumb_copy"
+    });
     std::fs::copy(env!("CARGO_BIN_EXE_rhumb"), &bin_copy).unwrap();
     let bin = s(&bin_copy);
     // 既没有程序目录下的 proj9/share，也没有有效的 PROJ_DATA / PROJ_LIB
@@ -507,10 +722,20 @@ fn missing_proj_db_is_an_error_but_help_still_works() {
     assert!(stderr(&o).contains("proj.db"), "{}", stderr(&o));
     assert!(!out.exists(), "出错时不应写出任何内容");
     // 环境变量指向没有 proj.db 的目录同样报错
-    let o = Command::new(bin).args(["-i", s(&input), "-d", s(&out), "-n", "P"]).env("PROJ_DATA", s(&d)).env_remove("PROJ_LIB").output().unwrap();
+    let o = Command::new(bin)
+        .args(["-i", s(&input), "-d", s(&out), "-n", "P"])
+        .env("PROJ_DATA", s(&d))
+        .env_remove("PROJ_LIB")
+        .output()
+        .unwrap();
     assert_eq!(o.status.code(), Some(2));
     // 显示帮助不需要 proj.db
-    let o = Command::new(bin).arg("?").env_remove("PROJ_DATA").env_remove("PROJ_LIB").output().unwrap();
+    let o = Command::new(bin)
+        .arg("?")
+        .env_remove("PROJ_DATA")
+        .env_remove("PROJ_LIB")
+        .output()
+        .unwrap();
     assert!(o.status.success());
 }
 
@@ -520,7 +745,12 @@ fn sorting_with_mixed_values_does_not_crash_the_program() {
     let mut csv = String::from("ID,LNG,LAT,K\n");
     let pool = ["9", "10", "1a", "100", "2b", "a", "B", "7", "nan", "", "33"];
     for i in 0..400 {
-        csv += &format!("{i},{},{},{}\n", 1.0 + (i % 50) as f64 * 0.01, 2.0, pool[(i * 7 + i / 3) % pool.len()]);
+        csv += &format!(
+            "{i},{},{},{}\n",
+            1.0 + (i % 50) as f64 * 0.01,
+            2.0,
+            pool[(i * 7 + i / 3) % pool.len()]
+        );
     }
     let input = write_csv(&d, "in.csv", &csv);
     let out = d.join("out");
@@ -559,16 +789,40 @@ fn projected_input_is_converted_to_the_requested_output_crs() {
     // EPSG:32630 下的 (250643.2616, 589597.1677) 即 WGS 84 的 (-5.25, 5.33)
     let input = write_csv(&d, "in.csv", "ID,X,Y\n1,250643.2616,589597.1677\n");
     let out = d.join("out");
-    let o = run(&["-i", s(&input), "-d", s(&out), "-n", "P", "-ics", "EPSG:32630", "-ocs", "4326"]);
+    let o = run(&[
+        "-i",
+        s(&input),
+        "-d",
+        s(&out),
+        "-n",
+        "P",
+        "-ics",
+        "EPSG:32630",
+        "-ocs",
+        "4326",
+    ]);
     assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
-    assert!(stdout(&o).contains("输入坐标系：EPSG:32630") && stdout(&o).contains("输出坐标系：EPSG:4326"), "{}", stdout(&o));
+    assert!(
+        stdout(&o).contains("输入坐标系：EPSG:32630")
+            && stdout(&o).contains("输出坐标系：EPSG:4326"),
+        "{}",
+        stdout(&o)
+    );
     let (x, y) = first_point(&out.join("P.shp"));
-    assert!((x + 5.25).abs() < 1e-6 && (y - 5.33).abs() < 1e-6, "{x},{y}");
+    assert!(
+        (x + 5.25).abs() < 1e-6 && (y - 5.33).abs() < 1e-6,
+        "{x},{y}"
+    );
     // 报告里记录输入坐标系；原始 X/Y 保存在 LNG_DD / LAT_DD
-    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(out.join("P_report.json")).unwrap()).unwrap();
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(out.join("P_report.json")).unwrap()).unwrap();
     assert_eq!(json["input_crs"], "EPSG:32630");
     let (_, rows) = read_layer(&Dataset::open(out.join("P.shp")).unwrap(), None);
-    assert!(rows[0][4].as_deref().unwrap().starts_with("250643.26"), "{:?}", rows[0]);
+    assert!(
+        rows[0][4].as_deref().unwrap().starts_with("250643.26"),
+        "{:?}",
+        rows[0]
+    );
 }
 
 #[test]
@@ -578,9 +832,16 @@ fn projected_input_without_output_crs_selects_utm_from_its_lonlat() {
     let out = d.join("out");
     let o = run(&["-i", s(&input), "-d", s(&out), "-n", "P", "-ics", "32630"]);
     assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
-    assert!(stdout(&o).contains("输出坐标系：EPSG:32630"), "{}", stdout(&o));
+    assert!(
+        stdout(&o).contains("输出坐标系：EPSG:32630"),
+        "{}",
+        stdout(&o)
+    );
     let (x, y) = first_point(&out.join("P.shp"));
-    assert!((x - 250643.2616).abs() < 0.01 && (y - 589597.1677).abs() < 0.01, "{x},{y}");
+    assert!(
+        (x - 250643.2616).abs() < 0.01 && (y - 589597.1677).abs() < 0.01,
+        "{x},{y}"
+    );
 }
 
 #[test]
@@ -588,9 +849,26 @@ fn geographic_input_crs_other_than_wgs84_is_accepted_and_ranges_are_still_checke
     let d = workdir("ics_cgcs");
     let input = write_csv(&d, "in.csv", "LNG,LAT\n-4.0,5.3\n500000,5.3\n");
     let out = d.join("out");
-    let o = run(&["-i", s(&input), "-d", s(&out), "-n", "P", "-ics", "CGCS2000", "-ocs", "WGS84"]);
+    let o = run(&[
+        "-i",
+        s(&input),
+        "-d",
+        s(&out),
+        "-n",
+        "P",
+        "-ics",
+        "CGCS2000",
+        "-ocs",
+        "WGS84",
+    ]);
     assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
-    assert!(stdout(&o).contains("输入坐标系：EPSG:4490") && stdout(&o).contains("成功记录：1") && stdout(&o).contains("失败记录：1"), "{}", stdout(&o));
+    assert!(
+        stdout(&o).contains("输入坐标系：EPSG:4490")
+            && stdout(&o).contains("成功记录：1")
+            && stdout(&o).contains("失败记录：1"),
+        "{}",
+        stdout(&o)
+    );
     let (x, y) = first_point(&out.join("P.shp"));
     assert!((x + 4.0).abs() < 1e-4 && (y - 5.3).abs() < 1e-4, "{x},{y}");
 }
@@ -602,7 +880,11 @@ fn default_input_crs_is_wgs84_so_projected_numbers_are_rejected() {
     let out = d.join("out");
     let o = run(&["-i", s(&input), "-d", s(&out), "-n", "P"]);
     assert_eq!(o.status.code(), Some(2));
-    assert!(stderr(&o).contains("没有可输出的有效坐标记录"), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("没有可输出的有效坐标记录"),
+        "{}",
+        stderr(&o)
+    );
     let o = run(&["-i", s(&input), "-d", s(&out), "-n", "P", "-ics", "WGS84"]); // 显式写 WGS84 与默认一致
     assert_eq!(o.status.code(), Some(2));
 }
@@ -612,7 +894,16 @@ fn bad_input_crs_is_a_clear_error_before_anything_is_written() {
     let d = workdir("ics_bad");
     let input = write_csv(&d, "in.csv", "LNG,LAT\n1,2\n");
     let out = d.join("out");
-    let o = run(&["-i", s(&input), "-d", s(&out), "-n", "P", "-ics", "EPSG:abc"]);
+    let o = run(&[
+        "-i",
+        s(&input),
+        "-d",
+        s(&out),
+        "-n",
+        "P",
+        "-ics",
+        "EPSG:abc",
+    ]);
     assert_eq!(o.status.code(), Some(2));
     assert!(stderr(&o).contains("无效 EPSG 代码"), "{}", stderr(&o));
     assert!(!out.exists());

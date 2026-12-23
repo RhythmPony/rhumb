@@ -76,6 +76,7 @@ fn draw(settings: &Settings, last: &str, status: &str, tty: bool) {
     if tty {
         clear_screen();
     }
+    println!("{}\n", cli::usage_line());
     println!("{}", settings.describe());
     if !last.is_empty() {
         println!("{last}");
